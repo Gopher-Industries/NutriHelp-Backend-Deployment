@@ -6,7 +6,7 @@ exports.searchFood = async (req, res) => {
         if (!query) return res.status(400).json({ success: false, error: 'query param required' });
 
         const { data, error } = await supabase
-            .from('food_items')
+            .from('food_database')
             .select('*')
             .ilike('name', `%${query}%`)
             .limit(20);
@@ -14,6 +14,6 @@ exports.searchFood = async (req, res) => {
         if (error) throw error;
         res.status(200).json({ success: true, data: data || [] });
     } catch (err) {
-        res.status(500).json({ success: false, error: err.message });
+        res.status(500).json({ success: false, error: 'Nutrition lookup failed' });
     }
 };
