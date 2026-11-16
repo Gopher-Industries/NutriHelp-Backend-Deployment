@@ -234,6 +234,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /fooddata/search:
+    get:
+      tags:
+        - FoodData
+      summary: Search the food database
+      description: >
+        Searches for matching foods by name.
+        Returns up to 20 matching records.
+        Nutrient units and serving-size basis require confirmation.
+      parameters:
+        - name: query
+          in: query
+          required: true
+          description: Food name to search for
+          schema:
+            type: string
+            minLength: 2
+            maxLength: 50
+      responses:
+        '200':
+          description: Food search results returned successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: true
+        '400':
+          description: Invalid or missing search query
+        '500':
+          description: Nutrition lookup failed
+
   /fooddata/mealplan:
     get:
       tags:
