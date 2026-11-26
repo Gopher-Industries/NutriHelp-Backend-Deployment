@@ -239,11 +239,16 @@ paths:
     get:
       tags:
         - FoodData
-      summary: Search the food database
+      summary: Search USDA food nutrition
       description: >
-        Searches for matching foods by name.
-        Returns up to 20 matching records.
-        Nutrient units and serving-size basis require confirmation.
+        Searches USDA FoodData Central for nutrition information through
+        the read-only USDA lookup service. Returns at most one matched food.
+        Nutrient values are reported per 100 g of food, with calories in
+        kcal and all other mapped nutrient amounts in grams. Missing nutrient
+        values remain null. Results include the USDA source, source ID,
+        measurement basis and explicit units. Low-confidence matches are
+        not returned automatically. The endpoint does not save recipes or
+        write to the database.
       parameters:
         - name: query
           in: query
@@ -255,23 +260,102 @@ paths:
             maxLength: 50
       responses:
         '200':
-          description: Food search results returned successfully
+          description: Zero or one USDA food match returned successfully
           content:
             application/json:
               schema:
                 type: object
+                required:
+                  - success
+                  - data
                 properties:
                   success:
                     type: boolean
+                    description: True for a successful lookup request
                   data:
                     type: array
+                    maxItems: 1
                     items:
                       type: object
-                      additionalProperties: true
+                      required:
+                        - id
+                        - name
+                        - serving_size
+                        - source
+                        - source_id
+                        - measurement_basis
+                        - units
+                      properties:
+                        id:
+                          type: integer
+                          description: USDA FoodData Central ID
+                        name:
+                          type: string
+                          description: Selected USDA food description
+                        category:
+                          type: string
+                          nullable: true
+                          description: USDA data type, not a food-category classification
+                        serving_size:
+                          type: string
+                          description: Nutrient measurement serving, always 100 g
+                          example: 100 g
+                        calories:
+                          type: number
+                          nullable: true
+                          description: Energy in kcal per 100 g
+                        protein:
+                          type: number
+                          nullable: true
+                        fat:
+                          type: number
+                          nullable: true
+                        carbohydrates:
+                          type: number
+                          nullable: true
+                        fiber:
+                          type: number
+                          nullable: true
+                        sugar:
+                          type: number
+                          nullable: true
+                        sodium:
+                          type: number
+                          nullable: true
+                          description: Sodium in grams per 100 g
+                        vitamin_a:
+                          type: number
+                          nullable: true
+                        vitamin_b:
+                          type: number
+                          nullable: true
+                          description: Vitamin B12 in grams per 100 g
+                        vitamin_c:
+                          type: number
+                          nullable: true
+                        vitamin_d:
+                          type: number
+                          nullable: true
+                        source:
+                          type: string
+                          example: USDA FoodData Central
+                        source_id:
+                          type: integer
+                          description: USDA FoodData Central ID
+                        measurement_basis:
+                          type: string
+                          example: per 100 g
+                        units:
+                          type: object
+                          description: Units keyed by nutrient field; kcal for calories and g for others
+                          additionalProperties:
+                            type: string
         '400':
           description: Invalid or missing search query
         '500':
           description: Nutrition lookup failed
+        '503':
+          description: Nutrition lookup unavailable or USDA rate limit reached
 
   /fooddata/mealplan:
     get:

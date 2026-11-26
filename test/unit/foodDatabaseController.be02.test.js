@@ -2,35 +2,21 @@
 const assert = require('node:assert/strict');
 const proxyquire = require('proxyquire').noCallThru();
 
-describe('BE-02 Nutrition Lookup', () => {
+describe('BE-02 USDA Nutrition Lookup', () => {
 
-  // Create a fake database for testing
-  function setupMockDatabase(mockData, mockError = null) {
-    let tableName;
+  function setupMockLookup(mockResult, mockError = null) {
+    let searchedName = null;
 
-    const query = {
-      select() {
-        return this;
-      },
-      ilike() {
-        return this;
-      },
-      async limit() {
-        return {
-          data: mockData,
-          error: mockError
-        };
-      }
-    };
-
-    // Replace the real database with a mock
     const controller = proxyquire(
       '../../controller/foodDatabaseController',
       {
-        '../dbConnection': {
-          from(name) {
-            tableName = name;
-            return query;
+        '../services/nutritionSources': {
+          async lookupIngredient(name) {
+            searchedName = name;
+
+            if (mockError) throw mockError;
+
+            return mockResult;
           }
         }
       }
@@ -38,11 +24,10 @@ describe('BE-02 Nutrition Lookup', () => {
 
     return {
       controller,
-      getTableName: () => tableName
+      getSearchedName: () => searchedName
     };
   }
 
-  // Create a fake HTTP response
   function createResponse() {
     return {
       statusCode: null,
@@ -60,25 +45,56 @@ describe('BE-02 Nutrition Lookup', () => {
     };
   }
 
-  // Test 1: Correct database table
-  it('searches the correct food database table', async () => {
-    const { controller, getTableName } = setupMockDatabase([
-      { id: 1, name: 'Apple' }
-    ]);
+  function mockUsdaFood(overrides = {}) {
+    return {
+      status: 'found',
+      confidence: 'high',
+      fdcId: 102,
+      description: 'Apple, raw',
+      dataType: 'SR Legacy',
 
-    const req = { query: { query: 'Apple' } };
+      nutrients: {
+        calories: 52,
+        protein: 0.3,
+        fat: 0.2,
+        carbohydrates: 14,
+        fiber: 2.4,
+        sugar: 10,
+        sodium: 0.001,
+        vitamin_a: null,
+        vitamin_b: null,
+        vitamin_c: 0.0046,
+        vitamin_d: null
+      },
+
+      foodPortions: [],
+      ...overrides
+    };
+  }
+
+  // Test 1: USDA lookup is called instead of the food database.
+  it('uses the USDA nutrition lookup service', async () => {
+    const { controller, getSearchedName } =
+      setupMockLookup(mockUsdaFood());
+
+    const req = { query: { query: 'apple' } };
     const res = createResponse();
 
     await controller.searchFood(req, res);
 
-    assert.equal(getTableName(), 'food_database');
+    assert.equal(getSearchedName(), 'apple');
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.data[0].name, 'Apple');
+    assert.equal(res.body.success, true);
+    assert.equal(res.body.data.length, 1);
+    assert.equal(res.body.data[0].id, 102);
+    assert.equal(res.body.data[0].name, 'Apple, raw');
   });
 
-  // Test 2: No matching foods
-  it('returns an empty list when no food matches', async () => {
-    const { controller } = setupMockDatabase([]);
+  // Test 2: No USDA match.
+  it('returns an empty list when USDA finds no food', async () => {
+    const { controller } = setupMockLookup({
+      status: 'not_found'
+    });
 
     const req = { query: { query: 'UnknownFood' } };
     const res = createResponse();
@@ -90,43 +106,139 @@ describe('BE-02 Nutrition Lookup', () => {
     assert.deepEqual(res.body.data, []);
   });
 
-  // Test 3: Multiple matching foods
-  it('returns multiple matching foods', async () => {
-    const { controller } = setupMockDatabase([
-      { id: 1, name: 'Green Apple' },
-      { id: 2, name: 'Red Apple' }
-    ]);
+  // Test 3: Unavailable upstream service.
+  it('handles USDA service unavailability safely', async () => {
+    const { controller } = setupMockLookup({
+      status: 'unavailable',
+      reason: 'unavailable'
+    });
 
-    const req = { query: { query: 'Apple' } };
+    const req = { query: { query: 'apple' } };
+    const res = createResponse();
+
+    await controller.searchFood(req, res);
+
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.error, 'Nutrition lookup unavailable');
+  });
+
+  // Test 4: Rate limiting from USDA.
+  it('handles USDA rate limiting safely', async () => {
+    const { controller } = setupMockLookup({
+      status: 'unavailable',
+      reason: 'rate_limited'
+    });
+
+    const req = { query: { query: 'apple' } };
+    const res = createResponse();
+
+    await controller.searchFood(req, res);
+
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.success, false);
+    assert.equal(res.body.error, 'Nutrition lookup unavailable');
+  });
+
+  // Test 5: Missing search query.
+  it('rejects a missing food query', async () => {
+    const { controller, getSearchedName } =
+      setupMockLookup(mockUsdaFood());
+
+    const req = { query: {} };
+    const res = createResponse();
+
+    await controller.searchFood(req, res);
+
+    assert.equal(res.statusCode, 400);
+    assert.equal(res.body.success, false);
+    assert.equal(getSearchedName(), null);
+  });
+
+  // Test 6: Avoid presenting uncertain foods as correct.
+  it('does not automatically return low-confidence matches', async () => {
+    const uncertainFood = mockUsdaFood({
+      confidence: 'low',
+      description: 'Water convolvulus, raw'
+    });
+
+    const { controller } = setupMockLookup(uncertainFood);
+
+    const req = { query: { query: 'water' } };
     const res = createResponse();
 
     await controller.searchFood(req, res);
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.success, true);
-    assert.equal(res.body.data.length, 2);
-
-    // Check food names
-    assert.equal(res.body.data[0].name, 'Green Apple');
-    assert.equal(res.body.data[1].name, 'Red Apple');
-
-    // Check that food IDs are preserved as numbers
-    assert.equal(res.body.data[0].id, 1);
-    assert.equal(res.body.data[1].id, 2);
-    assert.equal(typeof res.body.data[0].id, 'number');
-    assert.equal(typeof res.body.data[1].id, 'number');
+    assert.deepEqual(res.body.data, []);
   });
 
-  // Test 4: Database error handling
-  it('returns an error response when the database fails', async () => {
-    const mockError = new Error('Mock database failure');
+  // Test 7: MCP-compatible values and metadata.
+  it('returns numeric nutrients with source and unit metadata', async () => {
+    const { controller } = setupMockLookup(mockUsdaFood());
 
-    const { controller } = setupMockDatabase(
+    const req = { query: { query: 'apple' } };
+    const res = createResponse();
+
+    await controller.searchFood(req, res);
+
+    assert.equal(res.statusCode, 200);
+
+    const food = res.body.data[0];
+
+    assert.equal(food.id, 102);
+    assert.equal(food.name, 'Apple, raw');
+    assert.equal(food.category, 'SR Legacy');
+    assert.equal(food.serving_size, '100 g');
+
+    assert.equal(food.calories, 52);
+    assert.equal(food.protein, 0.3);
+    assert.equal(food.fat, 0.2);
+    assert.equal(food.carbohydrates, 14);
+    assert.equal(food.fiber, 2.4);
+    assert.equal(food.sodium, 0.001);
+    assert.equal(food.vitamin_c, 0.0046);
+
+    assert.equal(typeof food.calories, 'number');
+    assert.equal(typeof food.sodium, 'number');
+
+    assert.equal(food.source, 'USDA FoodData Central');
+    assert.equal(food.source_id, 102);
+    assert.equal(food.measurement_basis, 'per 100 g');
+
+    assert.equal(food.units.calories, 'kcal');
+    assert.equal(food.units.protein, 'g');
+    assert.equal(food.units.sodium, 'g');
+    assert.equal(food.units.vitamin_c, 'g');
+  });
+
+  // Test 8: Missing nutrients should remain null.
+  it('preserves missing USDA nutrients as null', async () => {
+    const { controller } = setupMockLookup(mockUsdaFood());
+
+    const req = { query: { query: 'apple' } };
+    const res = createResponse();
+
+    await controller.searchFood(req, res);
+
+    const food = res.body.data[0];
+
+    assert.equal(food.vitamin_a, null);
+    assert.equal(food.vitamin_b, null);
+    assert.equal(food.vitamin_d, null);
+
+    assert.notEqual(food.vitamin_a, 0);
+  });
+
+  // Test 9: Unexpected internal failures.
+  it('does not expose internal errors to clients', async () => {
+    const { controller } = setupMockLookup(
       null,
-      mockError
+      new Error('Sensitive internal failure')
     );
 
-    const req = { query: { query: 'Apple' } };
+    const req = { query: { query: 'apple' } };
     const res = createResponse();
 
     await controller.searchFood(req, res);
@@ -134,36 +246,11 @@ describe('BE-02 Nutrition Lookup', () => {
     assert.equal(res.statusCode, 500);
     assert.equal(res.body.success, false);
     assert.equal(res.body.error, 'Nutrition lookup failed');
-assert.notEqual(res.body.error, 'Mock database failure');
-  });
 
-  // Test 5: Nutrition fields and missing values
-  it('preserves MCP nutrition fields and null values', async () => {
-    const mockFood = {
-      id: 1,
-      name: 'Apple',
-      category: null,
-      calories: null,
-      carbohydrates: null,
-      protein: null,
-      serving_size: null
-    };
-
-    const { controller } = setupMockDatabase([mockFood]);
-
-    const req = { query: { query: 'Apple' } };
-    const res = createResponse();
-
-    await controller.searchFood(req, res);
-
-    assert.equal(res.statusCode, 200);
-    assert.equal(res.body.success, true);
-    assert.equal(res.body.data[0].name, 'Apple');
-    assert.equal(res.body.data[0].category, null);
-    assert.equal(res.body.data[0].calories, null);
-    assert.equal(res.body.data[0].carbohydrates, null);
-    assert.equal(res.body.data[0].protein, null);
-    assert.equal(res.body.data[0].serving_size, null);
+    assert.equal(
+      JSON.stringify(res.body).includes('Sensitive internal failure'),
+      false
+    );
   });
 
 });
