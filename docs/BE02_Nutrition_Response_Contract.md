@@ -521,3 +521,122 @@ The main USDA-based nutrition lookup implementation is available locally, and th
 Real USDA data retrieval has also been verified.
 
 The task cannot yet be considered fully complete because food-matching confidence, actual endpoint behaviour, MCP compatibility, final verification and code review still require attention.
+
+## 13. Additional Technical Testing and MCP Integration Verification
+
+### 13.1 Overview
+
+Following the initial USDA nutrition lookup implementation, I carried out additional testing to verify the reliability of the backend API and its compatibility with the NutriHelp MCP nutrition lookup tool.
+
+The testing covered HTTP request validation, successful nutrition responses, USDA service failure handling and cross-project compatibility.
+
+### 13.2 Backend HTTP Testing
+
+I used Express and Supertest to test the backend nutrition endpoint without starting the full application server.
+
+Three isolated HTTP checks passed:
+
+1. HTTP 400 - Verified that a one-character food query is rejected by the Joi validation middleware.
+2. HTTP 200 - Verified that a valid food query returns nutritional information with numeric values, USDA source information and units.
+3. HTTP 503 - Verified that a simulated USDA service failure returns an appropriate error response without exposing internal details.
+
+These tests used isolated application setups and mocked external dependencies.
+
+### 13.3 MCP Nutrition Tests
+
+I cloned the NutriHelp MCP server repository into a separate local directory and installed its dependencies.
+
+The MCP project required Node.js 24, while my existing environment used Node.js 22. I ran Node.js 24 temporarily without replacing the original installation.
+
+I successfully executed the existing MCP nutrition test suite, with all nine tests passing.
+
+I then created two additional local verification tests:
+
+- BE-02 USDA-to-MCP Compatibility Test
+- BE-02 Backend-to-MCP Cross-Project Integration Test
+
+All three MCP test files were executed together, producing 11 passing tests with no failures.
+
+### 13.4 Cross-Project Integration Verification
+
+The cross-project test used the actual BE-02 backend controller and Express food search route to generate a nutrition response.
+
+The response was passed to the real MCP nutrition lookup handler through a mocked upstream HTTP interaction.
+
+The test confirmed:
+
+- Backend HTTP status: 200
+- Selected food: Apples, raw
+- Calories: 52 kcal per 100 g
+- MCP nutrition results: 1
+- Numeric nutrient values were preserved.
+- Missing nutrient values remained null.
+- The MCP handler successfully processed the backend response.
+
+This demonstrated compatibility between the two projects under simulated conditions. Live end-to-end communication between deployed services has not yet been verified.
+
+### 13.5 Food-Matching Investigation
+
+During live USDA testing, I identified a low-confidence food-matching issue.
+
+The highest-ranked apple candidate received a score of 132, while the second candidate received 128.
+
+The score difference was 4, which is below the configured confidence margin of 5.
+
+I inspected the food-matching logic and confirmed that the algorithm was behaving according to its existing confidence rules.
+
+The confidence threshold has not been changed because lowering it without further testing could result in incorrect food selection.
+
+### 13.6 MCP Metadata Limitation
+
+The backend includes additional USDA information such as:
+
+- source
+- source_id
+- measurement_basis
+- units
+
+The existing MCP nutrition lookup handler currently projects only the fields defined in its nutrition output schema.
+
+As a result, the additional source and unit metadata is not included in the final MCP nutrition item.
+
+This behaviour was confirmed through local compatibility testing and should be reviewed with the team before any changes are made to the MCP output contract.
+
+### 13.7 Updated Testing Summary
+
+| Verification | Result |
+|---|---|
+| Backend BE-02 automated tests | 14 passed |
+| Isolated HTTP checks | 3 passed |
+| Existing MCP nutrition tests | 9 passed |
+| Additional MCP compatibility test | 1 passed |
+| Cross-project integration test | 1 passed |
+| Combined MCP test run | 11 passed |
+| Live USDA data retrieval | Successful |
+| Fully live backend-to-MCP integration | Pending |
+
+The combined MCP run includes the nine existing tests and two additional tests. These results should not be counted twice.
+
+### 13.8 Remaining Technical Work
+
+The following tasks remain:
+
+1. Investigate and review the low-confidence food-matching behaviour.
+2. Confirm whether MCP should expose USDA source and unit metadata.
+3. Complete live backend-to-MCP integration testing in an approved environment.
+4. Perform final regression and API documentation checks.
+5. Publish the backend development branch using the approved GitHub fork workflow.
+6. Create a Pull Request for code review.
+7. Address any feedback received from the team.
+
+### 13.9 Current Status
+
+The BE-02 USDA nutrition lookup implementation is available locally and has passed the targeted backend, HTTP and MCP compatibility tests.
+
+The backend changes have been recorded in three local Git commits on the `be02-nutrition-lookup-fix` branch.
+
+The additional MCP verification tests remain local and have not been committed to the MCP repository.
+
+Overall status: In Progress.
+
+The remaining work focuses on final integration verification, resolving identified limitations and submitting the implementation for team review.
