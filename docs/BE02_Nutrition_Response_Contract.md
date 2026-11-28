@@ -633,7 +633,7 @@ The following tasks remain:
 
 The BE-02 USDA nutrition lookup implementation is available locally and has passed the targeted backend, HTTP and MCP compatibility tests.
 
-The backend changes have been recorded in three local Git commits on the `be02-nutrition-lookup-fix` branch.
+The backend changes have been recorded in local Git commits on the be02-nutrition-lookup-fix branch.
 
 The additional MCP verification tests remain local and have not been committed to the MCP repository.
 
