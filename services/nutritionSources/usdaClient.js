@@ -91,9 +91,16 @@ async function searchFoods(query, { pageSize = DEFAULT_PAGE_SIZE } = {}) {
       })
     );
 
-    const foods = Array.isArray(response?.data?.foods)
-      ? response.data.foods
-      : [];
+    
+const foods = response?.data?.foods;
+
+if (!Array.isArray(foods)) {
+  throw new UsdaError(
+    'invalid_response',
+    'USDA search response missing foods array'
+  );
+}
+
 
     return foods.map((food) => ({
       fdcId: food.fdcId,
@@ -101,9 +108,15 @@ async function searchFoods(query, { pageSize = DEFAULT_PAGE_SIZE } = {}) {
       dataType: food.dataType,
       foodNutrients: food.foodNutrients || [],
     }));
-  } catch (error) {
-    throw toUsdaError(error, `searching "${text}"`);
+  
+} catch (error) {
+  if (error instanceof UsdaError) {
+    throw error;
   }
+
+  throw toUsdaError(error, `searching "${text}"`);
+}
+
 }
 
 /**

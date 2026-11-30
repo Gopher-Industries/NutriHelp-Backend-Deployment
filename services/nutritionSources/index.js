@@ -2,10 +2,13 @@
 /**
  * Ingredient nutrition lookup: name in, USDA nutrients and portion weights out.
  *
- * search USDA -> rank candidates -> (optional LLM tie-break) -> load portions
+ * Search USDA -> rank candidates -> optional LLM tie-break -> load portions.
  *
- * Nutrient values only ever come from USDA. The LLM tier chooses between
- * USDA records and cannot supply nutritional values.
+ * Nutrient values only ever come from USDA.
+ * The LLM may select a USDA record but cannot supply nutrient values.
+ *
+ * Ambiguous matches are returned as selectable candidates rather than
+ * silently being treated as no match.
  *
  * Results are cached in memory to reduce repeated USDA API requests.
  */
@@ -18,6 +21,13 @@ const logger = require('../../utils/logger');
 const MAX_LLM_CANDIDATES = 8;
 const MAX_REWRITTEN_SEARCHES = 3;
 const CANDIDATES_PER_REWRITE = 4;
+
+const MAX_AMBIGUOUS_CANDIDATES = 8;
+
+// foodMatcher uses a confidence margin of 5.
+// A difference of less than 5 is considered too close for
+// confident automatic selection.
+const AMBIGUITY_SCORE_WINDOW = 4;
 
 const NOT_FOUND = Object.freeze({ status: 'not_found' });
 
@@ -180,10 +190,85 @@ async function loadPortions(fdcId) {
 }
 
 /**
+ * Build selectable candidates for ambiguous USDA searches.
+ *
+ * Only include records:
+ * - Close to the top matching score
+ * - Confirmed by the matcher as being about the ingredient
+ * - With valid USDA IDs and descriptions
+ *
+ * Nutrients are included because the existing MCP tool
+ * performs its ID selection on the returned backend rows.
+ * It does not send the selected ID to a separate backend endpoint.
+ *
+ * The MCP tool can therefore display candidate IDs and names
+ * initially, then retrieve the chosen row's nutrition values
+ * when the user supplies an ID.
+ */
+function buildAmbiguousResult(name, foods) {
+  const ranked = rankCandidates(name, foods);
+
+  if (!ranked.length) return null;
+
+  const bestScore = ranked[0].score;
+  const candidates = [];
+  const seenIds = new Set();
+
+  for (const entry of ranked) {
+    if (entry.score < bestScore - AMBIGUITY_SCORE_WINDOW) {
+      break;
+    }
+
+    if (!entry.aboutIngredient) {
+      continue;
+    }
+
+    const food = entry.food;
+    const id = Number(food.fdcId);
+
+    if (
+      !Number.isSafeInteger(id) ||
+      id <= 0 ||
+      typeof food.description !== 'string' ||
+      !food.description.trim() ||
+      seenIds.has(id)
+    ) {
+      continue;
+    }
+
+    seenIds.add(id);
+
+    candidates.push({
+      fdcId: id,
+      description: food.description,
+      dataType: food.dataType || null,
+      nutrients: mapNutrients(food.foodNutrients),
+      foodPortions: [],
+    });
+
+    if (candidates.length >= MAX_AMBIGUOUS_CANDIDATES) {
+      break;
+    }
+  }
+
+  // A single uncertain candidate is not enough to establish
+  // an ambiguous choice. Avoid promoting it to a verified result.
+  if (candidates.length < 2) {
+    return null;
+  }
+
+  return {
+    status: 'ambiguous',
+    candidates,
+  };
+}
+
+/**
  * Look up nutritional information for one ingredient.
  *
  * Possible results:
  * - { status: 'found', ... }
+ * - { status: 'ambiguous', candidates: [...] }
  * - { status: 'not_found' }
  * - { status: 'unavailable', reason: string }
  *
@@ -245,9 +330,23 @@ async function lookupIngredient(name, { generate = null } = {}) {
     picked = await findByRewording(typed, generate);
   }
 
+  // Reviewer Issue 2:
+  // Preserve plausible alternatives instead of returning
+  // an empty response for ambiguous food searches.
+  if (picked && picked.confidence === 'low') {
+    const ambiguous = buildAmbiguousResult(key, foods);
+
+    if (ambiguous) {
+      cache.set(key, ambiguous);
+      return ambiguous;
+    }
+
+    cache.set(key, { ...NOT_FOUND });
+    return { ...NOT_FOUND };
+  }
+
   if (!picked) {
     cache.set(key, { ...NOT_FOUND });
-
     return { ...NOT_FOUND };
   }
 

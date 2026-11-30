@@ -1,8 +1,8 @@
 
 const { lookupIngredient } = require('../services/nutritionSources');
 
-// Units from Hashem's USDA nutrient mapper.
-// All nutrient measurements are per 100 g of food.
+// Units from the USDA nutrient mapper.
+// Nutritional measurements are reported per 100 g of food.
 const NUTRIENT_UNITS = {
     calories: 'kcal',
     protein: 'g',
@@ -17,6 +17,10 @@ const NUTRIENT_UNITS = {
     vitamin_d: 'g'
 };
 
+/**
+ * Convert a USDA lookup result into the response
+ * format expected by the NutriHelp MCP nutrition tool.
+ */
 function formatUsdaFood(result) {
     const id = Number(result.fdcId);
 
@@ -33,7 +37,8 @@ function formatUsdaFood(result) {
 
     if (
         !result.nutrients ||
-        typeof result.nutrients !== 'object'
+        typeof result.nutrients !== 'object' ||
+        Array.isArray(result.nutrients)
     ) {
         throw new Error('Invalid USDA nutrition data');
     }
@@ -45,8 +50,8 @@ function formatUsdaFood(result) {
         serving_size: '100 g'
     };
 
-    // Keep missing nutrients as null.
-    // Never convert missing values into zero.
+    // Preserve missing nutrients as null.
+    // Never substitute zero for an unknown value.
     for (const field of Object.keys(NUTRIENT_UNITS)) {
         const value = result.nutrients[field];
 
@@ -64,8 +69,6 @@ function formatUsdaFood(result) {
 
     return {
         ...food,
-
-        // Explicit source and measurement information.
         source: 'USDA FoodData Central',
         source_id: id,
         measurement_basis: 'per 100 g',
@@ -73,6 +76,17 @@ function formatUsdaFood(result) {
     };
 }
 
+/**
+ * GET /api/fooddata/search?query=<food>
+ *
+ * Returns:
+ * - An empty array for genuine no-match searches.
+ * - One food for a confident match.
+ * - Multiple plausible foods for ambiguous matches.
+ * - HTTP 503 when the USDA service is unavailable.
+ *
+ * The API remains read-only.
+ */
 exports.searchFood = async (req, res) => {
     const query =
         typeof req.query?.query === 'string'
@@ -87,14 +101,13 @@ exports.searchFood = async (req, res) => {
     }
 
     try {
-        // Read-only nutrition lookup using USDA.
         const result = await lookupIngredient(query);
 
         if (!result || typeof result !== 'object') {
             throw new Error('Invalid USDA lookup response');
         }
 
-        // No matching food.
+        // Genuine no-match result.
         if (result.status === 'not_found') {
             return res.status(200).json({
                 success: true,
@@ -110,12 +123,40 @@ exports.searchFood = async (req, res) => {
             });
         }
 
+        /**
+         * Reviewer Issue 2:
+         *
+         * Preserve plausible candidates instead of returning
+         * an empty array when USDA matches are ambiguous.
+         *
+         * Each candidate must have a numeric ID and nutrition
+         * fields so the existing MCP tool can select a food
+         * by ID from the response.
+         */
+        if (result.status === 'ambiguous') {
+            if (
+                !Array.isArray(result.candidates) ||
+                result.candidates.length < 2
+            ) {
+                throw new Error('Invalid ambiguous USDA result');
+            }
+
+            const candidates = result.candidates.map(
+                formatUsdaFood
+            );
+
+            return res.status(200).json({
+                success: true,
+                data: candidates
+            });
+        }
+
         if (result.status !== 'found') {
             throw new Error('Unexpected USDA lookup status');
         }
 
-        // Do not automatically present uncertain matches
-        // as verified nutrition information.
+        // Never automatically present uncertain matches as
+        // verified nutritional information.
         if (
             result.confidence !== 'high' &&
             result.confidence !== 'llm'
@@ -128,14 +169,14 @@ exports.searchFood = async (req, res) => {
 
         const food = formatUsdaFood(result);
 
-        // Keep the array response expected by MCP.
+        // Maintain the array response required by MCP.
         return res.status(200).json({
             success: true,
             data: [food]
         });
 
     } catch (error) {
-        // Do not expose internal errors to API clients.
+        // Never expose internal errors to API clients.
         return res.status(500).json({
             success: false,
             error: 'Nutrition lookup failed'

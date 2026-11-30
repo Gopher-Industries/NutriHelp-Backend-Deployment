@@ -2,11 +2,11 @@
 /**
  * Ranks USDA search candidates against an ingredient name.
  *
- * USDA's relevance order cannot be trusted: "olive oil" returns "Oil, corn,
- * peanut, and olive" first. USDA descriptions are comma-separated with the head
- * noun first ("Oil, olive, salad or cooking"), which is what the scoring leans
- * on. This is a heuristic, so callers get a confidence and should only act
- * automatically on 'high'.
+ * USDA's relevance order cannot be trusted. Descriptions are
+ * comma-separated, with the head noun usually appearing first.
+ *
+ * Matching must also respect explicit "with" and "without"
+ * requirements to avoid returning contradictory foods.
  */
 const { mapNutrients, hasCoreNutrients } = require('./nutrientMapper');
 
@@ -121,7 +121,57 @@ function tokens(text) {
 }
 
 /**
- * Checks whether a USDA record is actually about the requested ingredient.
+ * Extract explicit with/without qualifiers.
+ *
+ * Examples:
+ * "apples with skin"    -> Map { skin: with }
+ * "apples without skin" -> Map { skin: without }
+ *
+ * These qualifiers are checked separately because the
+ * regular ranking tokenizer removes stopwords.
+ */
+function extractQualifiers(text) {
+  const qualifiers = new Map();
+
+  const pattern = /\b(without|with)\s+(?:the\s+)?([a-z]+)\b/g;
+  const normalized = String(text || '').toLowerCase();
+
+  for (const match of normalized.matchAll(pattern)) {
+    const qualifier = match[1];
+    const part = singular(match[2]);
+
+    qualifiers.set(part, qualifier);
+  }
+
+  return qualifiers;
+}
+
+/**
+ * Reject foods that directly contradict an explicit
+ * requirement in the user's query.
+ *
+ * This does not reject foods when the description simply
+ * omits the qualifier. Only known contradictions are rejected.
+ */
+function hasContradictoryQualifiers(query, description) {
+  const requested = extractQualifiers(query);
+  const described = extractQualifiers(description);
+
+  for (const [part, requirement] of requested) {
+    if (
+      described.has(part) &&
+      described.get(part) !== requirement
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether a USDA record is actually about
+ * the requested ingredient.
  */
 function isAboutIngredient(wanted, description) {
   const segments = String(description || '')
@@ -180,7 +230,10 @@ function scoreCandidate(queryTokens, food) {
     score += 3;
   }
 
-  const aboutIngredient = isAboutIngredient(wanted, food.description);
+  const aboutIngredient = isAboutIngredient(
+    wanted,
+    food.description
+  );
 
   if (aboutIngredient) {
     score += HEAD_BONUS;
@@ -191,6 +244,9 @@ function scoreCandidate(queryTokens, food) {
 
 /**
  * Returns usable USDA candidates, sorted from best to worst.
+ *
+ * Explicit with/without contradictions are excluded
+ * before any scoring or automatic selection.
  */
 function rankCandidates(name, foods) {
   const queryTokens = tokens(name);
@@ -203,6 +259,10 @@ function rankCandidates(name, foods) {
     .filter(
       (food) =>
         food &&
+        !hasContradictoryQualifiers(
+          name,
+          food.description
+        ) &&
         hasCoreNutrients(mapNutrients(food.foodNutrients))
     )
     .map((food) => ({
