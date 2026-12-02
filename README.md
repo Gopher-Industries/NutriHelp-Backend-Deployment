@@ -193,6 +193,33 @@ Typical manual checks:
 - Login
 - MFA verification
 
+### Registration and MFA release checks
+
+Run `npm run test:registration-review` to exercise registration, partial-account recovery,
+MFA, password changes and the response fields used by Web and Mobile. The Node integration
+suite uses a disposable database and test mailbox. Jest and Mocha run the related contract
+and service tests.
+
+Before deploying the backend, run `database/preflight/registration_email.sql` against
+the target database. Both counts must be zero. Resolve duplicate or noncanonical addresses
+with the account owners before applying migration 006. Also check for outstanding
+conflicting codes using the following read-only query.
+
+```sql
+SELECT count(*) AS users_with_conflicting_codes
+FROM (SELECT user_id FROM public.mfatokens WHERE is_used = false
+      GROUP BY user_id HAVING count(*) > 1) AS conflicts;
+```
+
+When the count is zero, apply migrations 006 and 007 before releasing the new
+server. Migration 007 creates the service-role function used for every MFA challenge.
+Existing database volumes also need this migration. An email accepted by the provider
+can still be unusable if the database write subsequently fails. The API returns 503
+in that case, and the user can request another code.
+
+Passwords are limited to 72 UTF-8 bytes. Users with an older, longer password need
+to reset it. A stored bcrypt hash alone cannot reveal the original password length.
+
 ## Docker Setup
 
 Docker is supported as a full local development path for this backend. It is useful if you want the runtime dependencies installed inside the container instead of on your host machine.
