@@ -15,13 +15,21 @@ async function startBackend() {
     CREATE TABLE mfatokens(id serial PRIMARY KEY, user_id integer REFERENCES users,
       token integer NOT NULL, expiry timestamptz NOT NULL, is_used boolean NOT NULL);
   `);
-  const migration = readFileSync(
-    path.join(__dirname, '../../database/migrations/006_registration_email_uniqueness.sql'),
-    'utf8'
-  );
-  await db.exec(migration);
-  await db.exec(migration);
   await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');
+  await db.exec(`
+    INSERT INTO users(name,email,password,mfa_enabled)
+    SELECT 'Historical user', 'archived' || (n % 11) || '@example.invalid', 'fixture', true
+    FROM generate_series(1,54) n;
+    INSERT INTO users(name,email,password,mfa_enabled) VALUES
+      ('Historical user',' Mixed@Example.invalid ', 'fixture',true),
+      ('Historical user','MIXED@example.invalid', 'fixture',true);
+    CREATE TABLE meal_plans (user_id integer REFERENCES users ON DELETE CASCADE);
+    INSERT INTO meal_plans VALUES (1),(2);
+  `);
+  const registrationMigration = readFileSync(
+    path.join(__dirname, '../../database/migrations/008_registration_legacy_emails.sql'), 'utf8');
+  await db.exec(registrationMigration);
+  await db.exec(registrationMigration);
   await db.exec(readFileSync(path.join(__dirname, '../../database/migrations/007_mfa_token_issuance.sql'), 'utf8'));
   const identities = new Map();
   const options = { confirmFirst: false, failNextInsert: false, failNextRead: false };
@@ -64,6 +72,12 @@ async function startBackend() {
   });
   app.post('/auth/v1/logout', (_req, res) => res.sendStatus(204));
   app.post('/rest/v1/profiles', (_req, res) => res.status(201).end());
+  app.post('/rest/v1/rpc/registration_email_exists', async (req, res, next) => {
+    try {
+      const result = await db.query('SELECT public.registration_email_exists($1) AS taken', [req.body.p_email]);
+      res.json(result.rows[0].taken);
+    } catch (error) { next(error); }
+  });
   app.all('/rest/v1/brute_force_logs', (req, res) =>
     req.method === 'GET' ? res.json([]) : res.status(204).end()
   );
@@ -88,14 +102,14 @@ async function startBackend() {
         return res.status(503).json({ message: 'fixture storage outage' });
       }
       if (
-        req.query.on_conflict !== 'email' ||
+        req.query.on_conflict !== 'registration_email_key' ||
         !req.get('Prefer')?.includes('resolution=ignore-duplicates')
       )
         return res.status(400).json({ message: 'Expected insert-only conflict policy' });
       const p = req.body;
       const result = await db.query(
         `INSERT INTO users(name,email,password,contact_number,address,mfa_enabled)
-        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(email) DO NOTHING RETURNING user_id`,
+        VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(registration_email_key) DO NOTHING RETURNING user_id`,
         [p.name, p.email, p.password, p.contact_number, p.address, p.mfa_enabled]
       );
       res.status(201).json(result.rows);
