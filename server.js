@@ -25,7 +25,7 @@ const {
 } = require('./middleware/errorLogger');
 
 const helmet = require('helmet');
-const cors = require('cors');
+const browserCors = require('./middleware/browserCors');
 const swaggerUi = require('swagger-ui-express');
 const yaml = require('yamljs');
 const rateLimit = require('express-rate-limit');
@@ -90,32 +90,7 @@ app.use(sessionMonitorMiddleware);
 app.use(localeMiddleware);
 app.use(responseContractMiddleware);
 
-const frontendOrigin = process.env.FRONTEND_ORIGIN || '';
-const allowedOriginsEnv = process.env.NODE_ENV === 'production'
-  ? []
-  : (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
-
-const corsOrigin = (origin, callback) => {
-  if (!origin) return callback(null, true);
-
-  if (frontendOrigin && origin === frontendOrigin) {
-    return callback(null, true);
-  }
-
-  // Allow explicit origins from env var
-  if (allowedOriginsEnv.includes(origin)) {
-    return callback(null, true);
-  }
-
-  callback(new Error(`CORS blocked: ${origin}`));
-};
-
-app.use(cors({ origin: corsOrigin, credentials: true, methods: ['GET','POST','PUT','PATCH','DELETE','OPTIONS'], allowedHeaders: ['Content-Type','Authorization','X-CSRF-Token'] }));
-app.options('*', cors({ origin: corsOrigin, credentials: true }));
-app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Credentials', 'true');
-  next();
-});
+app.use(browserCors());
 app.set('trust proxy', 1);
 
 app.use(helmet({

@@ -152,6 +152,7 @@ Common optional values:
 - `NODE_ENV`
 - `CORS_ORIGIN`
 - `FRONTEND_ORIGIN` (required in production; the origin allowed by global CORS for browser API requests)
+- `ALLOW_LOCAL_FRONTEND=true` also allows the exact origin `http://localhost:3000` for browser API requests, including credentialed requests. Enable it only on the team service intended for local frontend use. Keep the deployed frontend URL in `FRONTEND_ORIGIN`. Save the environment change and redeploy the backend for it to take effect. Remove the flag and redeploy to turn it off.
 - `OAUTH_FRONTEND_ORIGIN` (required for OAuth consent routes; exact origin checked by `requireExactOrigin`)
 
 The consent approval endpoint also requires the ticket-35 OAuth migration and ticket-36 authorize flow. This repository has no migration runner: apply the SQL files by hand in dependency order, and apply `database/migrations/004_add_oauth_consent_approval.sql` only after the OAuth tables and `csrf_token_hash` column exist. The repository does not create the OAuth tables or authorize transactions automatically.
