@@ -1,0 +1,60 @@
+name: nutrihelp-dev-auth
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${REG_DB}
+      REG_AUTH: ${REG_AUTH}
+      REG_REST: ${REG_REST}
+    volumes:
+      - accounts:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/10-registration.sql:ro
+      - ../../database/migrations/008_registration_legacy_emails.sql:/docker-entrypoint-initdb.d/20-email.sql:ro
+      - ../../database/migrations/007_mfa_token_issuance.sql:/docker-entrypoint-initdb.d/21-mfa.sql:ro
+      - ./home.sql:/docker-entrypoint-initdb.d/30-home.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "127.0.0.1"]
+      interval: 2s
+      timeout: 2s
+      retries: 35
+  mail:
+    image: public.ecr.aws/supabase/mailpit:v1.22.3
+    ports:
+      - 127.0.0.1:${LOCAL_AUTH_MAIL_PORT:-55425}:8025
+      - 127.0.0.1::1025
+  auth:
+    image: public.ecr.aws/supabase/gotrue:v2.177.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: http://127.0.0.1:${LOCAL_AUTH_API_PORT:-55420}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${REG_AUTH}@db:5432/postgres
+      GOTRUE_SITE_URL: http://localhost:${LOCAL_AUTH_WEB_PORT:-3000}
+      GOTRUE_JWT_SECRET: ${REG_JWT}
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "true"
+      GOTRUE_SMTP_HOST: mail
+      GOTRUE_SMTP_PORT: "1025"
+      GOTRUE_SMTP_ADMIN_EMAIL: local@nutrihelp.test
+    ports:
+      - 127.0.0.1::9999
+  rest:
+    image: public.ecr.aws/supabase/postgrest:v12.2.3
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${REG_REST}@db:5432/postgres
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${REG_JWT}
+    ports:
+      - 127.0.0.1::3000
+volumes:
+  accounts:

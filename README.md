@@ -2,6 +2,31 @@
 
 This is the backend API for the NutriHelp project. It exposes the REST endpoints used by the frontend, integrates with Supabase, serves OpenAPI documentation, and supports optional Python-based AI features used by some endpoints.
 
+## Test registration and email MFA locally
+
+Use Node.js 22, npm, and Docker with Compose v2. Start Docker before launching the API. From this backend checkout, install the dependencies and clone the web app alongside it:
+
+```sh
+npm ci
+git clone https://github.com/Gopher-Industries/nutrihelp-frontend-deployment1.git ../nutrihelp-frontend-deployment1
+npm --prefix ../nutrihelp-frontend-deployment1 install
+npm run local:auth
+```
+
+If the web checkout already exists, skip the clone. Once the API prints the signup and mailbox URLs, open a second terminal in the backend checkout:
+
+```sh
+npm run local:web -- ../nutrihelp-frontend-deployment1
+```
+
+1. Open [local signup](http://localhost:3000/signup) and register with a test email such as `demo@example.test`.
+2. Sign in using that email and password. Open [Mailpit](http://127.0.0.1:55425) and find the newest **NutriHelp Login Token** addressed to the test account.
+3. Enter its six-digit code in the web app. Successful verification opens Home. Reload Home to check that the session persists.
+
+The local API listens at `http://127.0.0.1:55420`. The launcher generates its own local keys and starts PostgreSQL, Supabase Auth, PostgREST and Mailpit. The development API runs the registration, login and Home lookup routes. Use synthetic data. If a port is busy, set `LOCAL_AUTH_API_PORT`, `LOCAL_AUTH_WEB_PORT` and/or `LOCAL_AUTH_MAIL_PORT` in **both** terminals before starting.
+
+To stop, press Ctrl+C in both terminals and run `npm run local:auth:stop` in the backend checkout. The Docker volume preserves local accounts between runs. Keep the generated `dev/local-auth/.env` with that checkout so its credentials continue to match the volume.
+
 ## TLS 1.3 Configuration & Verification
 
 The root backend runtime now enforces TLS 1.3 only for HTTPS connections, adds HSTS headers, and redirects HTTP traffic to HTTPS.
