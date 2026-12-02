@@ -4,6 +4,7 @@ const { createClient } = require('@supabase/supabase-js');
 const logLoginEvent = require('../Monitor_&_Logging/loginLogger');
 const getUserCredentials = require('../model/getUserCredentials');
 const addUser = require('../model/addUser');
+const database = require('../dbConnection');
 const { ServiceError } = require('./serviceError');
 
 function emailExists() {
@@ -96,7 +97,10 @@ async function signup({ name, email, password, contactNumber, address, ip, userA
   const client = authClient();
   let authenticated = false;
   try {
-    if (await getUserCredentials(email)) throw emailExists();
+    const { data: taken, error: lookupError } = await database.rpc('registration_email_exists', { p_email: email });
+    if (lookupError) throw lookupError;
+    if (taken === true) throw emailExists();
+    if (taken !== false) throw new Error('Email availability check was not acknowledged');
     const { data, error } = await client.auth.signUp({
       email,
       password,

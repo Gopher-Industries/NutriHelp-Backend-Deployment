@@ -200,10 +200,13 @@ MFA, password changes and the response fields used by Web and Mobile. The Node i
 suite uses a disposable database and test mailbox. Jest and Mocha run the related contract
 and service tests.
 
-Before deploying the backend, run `database/preflight/registration_email.sql` against
-the target database. Both counts must be zero. Resolve duplicate or noncanonical addresses
-with the account owners before applying migration 006. Also check for outstanding
-conflicting codes using the following read-only query.
+Before deploying this signup version, apply `database/migrations/008_registration_legacy_emails.sql`
+to the target database as its migration owner. This replaces the registration prerequisite
+006 and works whether 006 was previously applied or historical duplicate emails prevented it.
+Existing rows keep their IDs, email values and links. A trigger reserves normalized emails for
+new accounts and email changes. Run during low traffic as creating the index takes a table lock.
+The migration is transactional and can be rerun. Also check for outstanding
+conflicting MFA codes using the following read-only query.
 
 ```sql
 SELECT count(*) AS users_with_conflicting_codes
@@ -211,7 +214,7 @@ FROM (SELECT user_id FROM public.mfatokens WHERE is_used = false
       GROUP BY user_id HAVING count(*) > 1) AS conflicts;
 ```
 
-When the count is zero, apply migrations 006 and 007 before releasing the new
+When the count is zero, apply migration 007 if still pending before releasing the new
 server. Migration 007 creates the service-role function used for every MFA challenge.
 Existing database volumes also need this migration. An email accepted by the provider
 can still be unusable if the database write subsequently fails. The API returns 503

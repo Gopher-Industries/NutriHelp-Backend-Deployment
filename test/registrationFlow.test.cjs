@@ -273,16 +273,28 @@ describe('web registration, password login and email MFA (local only)', () => {
     await login('boundary@example.invalid', base).expect(202);
     assert.equal((await backend.db.query('SELECT user_id FROM users WHERE email=$1', [email])).rows.length, 0);
   });
-  it('reports ambiguous existing email records and stops migration without changing accounts', async () => {
+  it('registers and logs in a new account alongside 56 historical rows and rejects all occupied addresses', async () => {
     const sql = file => readFileSync(path.join(__dirname, '../database', file), 'utf8');
     const preflight = sql('preflight/registration_email.sql');
     const migration = sql('migrations/006_registration_email_uniqueness.sql');
-    const existing = 'NORMAL@example.invalid';
-    await backend.db.query("INSERT INTO users(name,email,password,mfa_enabled) VALUES ('Fixture',$1,'fixture',true)", [existing]);
+    const oldRows = async () => (await backend.db.query(
+      'SELECT user_id,email,password,registration_email_key FROM users WHERE user_id <= 56 ORDER BY user_id'
+    )).rows;
+    const before = await oldRows();
+    assert.equal(before.length, 56);
     const { rows: [counts] } = await backend.db.query(preflight);
-    assert.equal(Number(counts.conflicting_email_groups), 1);
-    assert.equal(Number(counts.noncanonical_email_rows), 1);
+    assert.equal(Number(counts.conflicting_email_groups), 12);
     await assert.rejects(backend.db.exec(migration), /Email preflight failed/);
-    assert.equal((await backend.db.query('SELECT user_id FROM users WHERE email=$1', [existing])).rows.length, 1);
+    for (const email of ['archived0@example.invalid', 'mixed@example.invalid']) {
+      const response = await signup(email).expect(400);
+      assert.equal(response.body.errors[0].field, 'email');
+      assert.equal(backend.identities.has(email), false);
+    }
+    const email = 'signup-after-upgrade@example.invalid';
+    await signup(email).expect(201);
+    await completeLogin(email);
+    assert.deepEqual(await oldRows(), before);
+    assert.deepEqual((await backend.db.query('SELECT user_id FROM meal_plans ORDER BY user_id')).rows,
+      [{ user_id: 1 }, { user_id: 2 }]);
   });
 });
