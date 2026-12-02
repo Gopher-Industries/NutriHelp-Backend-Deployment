@@ -8,6 +8,7 @@
     "dev": "nodemon server.js",
     "test": "jest --runInBand --detectOpenHandles",
     "test:registration": "node --test test/registrationFlow.test.cjs",
+    "test:registration-review": "npm run test:registration && jest --runInBand --runTestsByPath test/contractTests/apiContract.test.js && mocha --require ./test/support/dummyEnv.js --timeout 10000 test/loginController.resendMfa.test.js test/passwordResetService.test.js test/userPasswordController.test.js test/passwordController.test.js",
     "test:nutrition-records": "node --test test/sql/nutrition_records.integration.cjs",
     "test:meallog": "jest --runInBand --setupFiles ./test/support/dummyEnv.js --runTestsByPath test/mealLog.test.js && node --require ./test/support/dummyEnv.js --test test/sql/mealLog.integration.cjs",
     "test:oauth": "mocha --require ./test/support/dummyEnv.js \"test/oauth*.test.js\" --timeout 10000",

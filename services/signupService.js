@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const { fitsBcrypt, passwordLengthMessage } = require('../validators/bcryptPassword');
 const { createClient } = require('@supabase/supabase-js');
 const logLoginEvent = require('../Monitor_&_Logging/loginLogger');
 const getUserCredentials = require('../model/getUserCredentials');
@@ -49,6 +50,11 @@ async function closeSession(client) {
 }
 
 async function createLoginRow(client, user, email, password, profile) {
+  if (!fitsBcrypt(password)) {
+    throw new ServiceError(400, passwordLengthMessage, {
+      code: 'PASSWORD_TOO_LONG',
+    });
+  }
   const hash = await bcrypt.hash(password, 10);
   const row = await addUser(
     profile.name,

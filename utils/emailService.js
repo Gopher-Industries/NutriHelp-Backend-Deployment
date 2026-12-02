@@ -78,14 +78,10 @@ async function sendEmail({ to, subject, html }) {
     console.log(`[emailService] ✅ Email sent | to: ${to} | messageId: ${result.data.id} | threadId: ${result.data.threadId}`);
     return result.data;
   } catch (err) {
-    console.error(`[emailService] ❌ Email FAILED | to: ${to}`);
-    console.error(`[emailService]    code:    ${err.code}`);
-    console.error(`[emailService]    status:  ${err.status}`);
-    console.error(`[emailService]    message: ${err.message}`);
-    if (err.errors) {
-      console.error(`[emailService]    errors:  ${JSON.stringify(err.errors)}`);
-    }
-    throw err;
+    // Provider exceptions can contain the raw MIME body or OAuth credentials.
+    const status = err.response?.status ?? err.status;
+    console.error('[emailService] Gmail rejected delivery', Number.isInteger(status) ? status : '');
+    throw new Error('Email delivery failed');
   }
 }
 

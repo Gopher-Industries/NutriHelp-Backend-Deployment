@@ -2,6 +2,11 @@
 -- retries cannot replace an existing password. Reuse any suitable unique index.
 DO $$
 BEGIN
+  LOCK TABLE public.users IN SHARE MODE;
+  IF EXISTS (SELECT FROM public.users WHERE email <> lower(btrim(email)))
+     OR EXISTS (SELECT FROM public.users WHERE email IS NOT NULL GROUP BY email HAVING count(*) > 1) THEN
+    RAISE EXCEPTION 'Email preflight failed. Review database/preflight/registration_email.sql before retrying.';
+  END IF;
   IF NOT EXISTS (
     SELECT 1
     FROM pg_index i

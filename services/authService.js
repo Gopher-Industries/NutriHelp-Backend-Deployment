@@ -6,12 +6,12 @@ const { createClient } = require('@supabase/supabase-js');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcrypt');
 const crypto = require('crypto');
-const { sendMfaEmail } = require('../utils/emailService');
+const { issueMfaChallenge } = require('./mfaChallenge');
+const { fitsBcrypt, passwordLengthMessage } = require('../validators/bcryptPassword');
 const { logSecurityEvent } = require('./securityEventService');
 const logLoginEvent = require('../Monitor_&_Logging/loginLogger');
 const { ServiceError } = require('./serviceError');
 const userProfileService = require('./userProfileService');
-const { addMfaToken } = require('../model/addMfaToken');
 
 const supabaseAnon = createClient(
   process.env.SUPABASE_URL,
@@ -187,6 +187,7 @@ class AuthService {
         throw new ServiceError(400, 'User already exists');
       }
 
+      if (!fitsBcrypt(password)) throw new ServiceError(400, passwordLengthMessage);
       const hashedPassword = await bcrypt.hash(password, 12);
 
       const { data: newUser, error } = await supabaseAnon
@@ -233,6 +234,7 @@ class AuthService {
       if (!email || !password) {
         throw new ServiceError(400, 'Email and password are required');
       }
+      if (!fitsBcrypt(password)) throw new ServiceError(400, passwordLengthMessage);
 
       const { data: users, error } = await supabaseAnon
         .from('users')
@@ -300,9 +302,7 @@ class AuthService {
         throw new Error('Invalid credentials');
       }
       if (user.mfa_enabled) {
-        const mfaToken = crypto.randomInt(100000, 999999);
-        await addMfaToken(user.user_id, mfaToken);
-        await sendMfaEmail(user.email, mfaToken);
+        await issueMfaChallenge(user);
         return { mfaRequired: true, email: user.email };
       }
 

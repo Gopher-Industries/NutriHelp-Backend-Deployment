@@ -5,12 +5,15 @@ const express = require('express');
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
 const proxyquire = require('proxyquire').noCallThru();
 const { startBackend } = require('./support/registrationBackend.cjs');
 
 describe('web registration, password login and email MFA (local only)', () => {
   let backend, api;
   const mailbox = [];
+  let rejectDelivery = false;
   const events = [];
   const form = {
     name: 'Example User',
@@ -62,6 +65,7 @@ describe('web registration, password login and email MFA (local only)', () => {
             users: {
               messages: {
                 send: async ({ requestBody }) => {
+                  if (rejectDelivery) throw new Error('synthetic-private-provider-detail');
                   mailbox.push(Buffer.from(requestBody.raw, 'base64url').toString());
                   return { data: { id: String(mailbox.length) } };
                 },
@@ -72,6 +76,9 @@ describe('web registration, password login and email MFA (local only)', () => {
       },
     });
     const loginController = proxyquire('../controller/loginController', {
+      '../services/mfaChallenge': proxyquire('../services/mfaChallenge', {
+        '../utils/emailService': emailService,
+      }),
       '../services/signupService': signupService,
       '../utils/emailService': emailService,
       '../Monitor_&_Logging/loginLogger': logLoginEvent,
@@ -81,13 +88,17 @@ describe('web registration, password login and email MFA (local only)', () => {
       '../utils/logger': { error: () => {}, warn: () => {} },
     });
     const app = express().use(express.json());
+    // All cases share one loopback address. Rate limiting has its own suite.
+    const pass = (_req, _res, next) => next();
     app.use(
       '/api/signup',
-      proxyquire('../routes/signup', { '../controller/signupController.js': signupController })
+      proxyquire('../routes/signup', { '../controller/signupController.js': signupController,
+        '../middleware/rateLimiter': { signupLimiter: pass } })
     );
     app.use(
       '/api/login',
-      proxyquire('../routes/login', { '../controller/loginController.js': loginController })
+      proxyquire('../routes/login', { '../controller/loginController.js': loginController,
+        '../middleware/rateLimiter': { loginLimiter: pass, mfaResendLimiter: pass } })
     );
     api = request(app);
   });
@@ -96,6 +107,10 @@ describe('web registration, password login and email MFA (local only)', () => {
   });
   async function completeLogin(email) {
     const challenge = await login(email).expect(202);
+    assert.equal(challenge.body.success, true);
+    assert.equal(challenge.body.data.mfaRequired, true);
+    assert.equal(challenge.body.data.email, email);
+    assert.equal(typeof challenge.body.data.message, 'string');
     assert.equal(challenge.body.data.session, undefined);
     const message = mailbox.at(-1);
     assert.ok(message.includes('To: ' + email));
@@ -186,10 +201,88 @@ describe('web registration, password login and email MFA (local only)', () => {
     const count = mailbox.length;
     delete process.env.GMAIL_REFRESH_TOKEN;
     try {
-      await login('normal@example.invalid').expect(500);
+      const response = await login('normal@example.invalid').expect(503);
+      assert.equal(response.body.success, false);
+      assert.equal(response.body.code, 'AUTH_MFA_UNAVAILABLE');
+      assert.equal(typeof response.body.error, 'string');
+      assert.equal(response.body.data, undefined);
+      const active = await backend.db.query(
+        'SELECT id FROM mfatokens JOIN users USING (user_id) WHERE email=$1 AND NOT is_used',
+        ['normal@example.invalid']
+      );
+      assert.equal(active.rows.length, 0);
     } finally {
       process.env.GMAIL_REFRESH_TOKEN = 'test';
     }
     assert.equal(mailbox.length, count);
+  });
+  it('handles concurrent login, resend and verification without multiple active challenges or sessions', async () => {
+    const email = 'race@example.invalid';
+    await signup(email).expect(201);
+    await Promise.all([
+      login(email).expect(202),
+      api.post('/api/login/resend-mfa').send({ email }).expect(200),
+    ]);
+    const active = await backend.db.query(
+      'SELECT token FROM mfatokens JOIN users USING (user_id) WHERE email=$1 AND NOT is_used', [email]
+    );
+    assert.equal(active.rows.length, 1);
+    const code = String(active.rows[0].token);
+    const deliveries = mailbox.filter(msg => msg.includes('To: ' + email));
+    assert.equal(deliveries.length, 2);
+    assert.ok(deliveries.some(msg => msg.includes('>' + code + '<')));
+    const attempts = await Promise.all([mfa(email, code), mfa(email, code)]);
+    assert.deepEqual(attempts.map(r => r.status).sort(), [200, 401]);
+    assert.ok(attempts.find(r => r.status === 200).body.data.session.accessToken);
+    const rejected = attempts.find(r => r.status === 401).body;
+    assert.equal(rejected.code, 'AUTH_MFA_INVALID');
+    assert.equal(rejected.data, undefined);
+    await mfa(email, code).expect(401);
+  });
+  it('keeps the last delivered code usable when a resend fails, without disclosing provider details', async () => {
+    const email = 'retrymail@example.invalid';
+    await signup(email).expect(201);
+    await login(email).expect(202);
+    const code = mailbox.at(-1).match(/<h2[^>]*>(\d{6})<\/h2>/)[1];
+    rejectDelivery = true;
+    try {
+      const res = await api.post('/api/login/resend-mfa').send({ email }).expect(503);
+      assert.equal(res.body.code, 'AUTH_MFA_UNAVAILABLE');
+      assert.equal(res.body.data, undefined);
+      assert.ok(!JSON.stringify(res.body).includes('synthetic-private-provider-detail'));
+    } finally {
+      rejectDelivery = false;
+    }
+    await mfa(email, code).expect(200);
+    await mfa(email, code).expect(401);
+  });
+  it('accepts exactly 72 UTF-8 bytes and rejects a longer password without creating an identity', async () => {
+    const base = 'Ab1!' + 'é'.repeat(34);
+    assert.equal(Buffer.byteLength(base), 72);
+    await signup('boundary@example.invalid', base).expect(201);
+    const email = 'toolong@example.invalid';
+    const invalid = await signup(email, base + 'x').expect(400);
+    assert.equal(invalid.body.code, 'VALIDATION_ERROR');
+    assert.ok(invalid.body.errors.some(e => e.field === 'password' && e.message.includes('72')));
+    assert.ok(!JSON.stringify(invalid.body).includes(base));
+    assert.equal(backend.identities.has(email), false);
+    const identity = backend.identities.get('boundary@example.invalid');
+    backend.identities.set(email, { password: base + 'x', user: { ...identity.user, email } });
+    assert.equal((await login(email, base + 'x').expect(400)).body.code, 'VALIDATION_ERROR');
+    await login('boundary@example.invalid', base + 'x').expect(400);
+    await login('boundary@example.invalid', base).expect(202);
+    assert.equal((await backend.db.query('SELECT user_id FROM users WHERE email=$1', [email])).rows.length, 0);
+  });
+  it('reports ambiguous existing email records and stops migration without changing accounts', async () => {
+    const sql = file => readFileSync(path.join(__dirname, '../database', file), 'utf8');
+    const preflight = sql('preflight/registration_email.sql');
+    const migration = sql('migrations/006_registration_email_uniqueness.sql');
+    const existing = 'NORMAL@example.invalid';
+    await backend.db.query("INSERT INTO users(name,email,password,mfa_enabled) VALUES ('Fixture',$1,'fixture',true)", [existing]);
+    const { rows: [counts] } = await backend.db.query(preflight);
+    assert.equal(Number(counts.conflicting_email_groups), 1);
+    assert.equal(Number(counts.noncanonical_email_rows), 1);
+    await assert.rejects(backend.db.exec(migration), /Email preflight failed/);
+    assert.equal((await backend.db.query('SELECT user_id FROM users WHERE email=$1', [existing])).rows.length, 1);
   });
 });

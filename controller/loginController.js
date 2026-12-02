@@ -4,18 +4,14 @@ const logLoginEvent = require("../Monitor_&_Logging/loginLogger");
 const getUserCredentials = require("../model/getUserCredentials.js");
 const { recoverForLogin } = require("../services/signupService");
 const { isServiceError } = require("../services/serviceError");
-const {
-  addMfaToken,
-  invalidateMfaTokens,
-  verifyMfaToken,
-} = require("../model/addMfaToken.js");
-const crypto = require("crypto");
+const { verifyMfaToken } = require("../model/addMfaToken.js");
+const { issueMfaChallenge } = require("../services/mfaChallenge");
 const supabase = require("../dbConnection");
 const { validationResult } = require("express-validator");
 const { logSecurityEvent } = require("../services/securityEventService");
 const { createLog, log } = require("../services/securityLogger");
 const logger = require("../utils/logger");
-const { sendMfaEmail, sendFailedLoginAlertEmail } = require("../utils/emailService");
+const { sendFailedLoginAlertEmail } = require("../utils/emailService");
 const { ok, fail, validationError } = require("../utils/apiResponse");
 const { msg } = require("../utils/messages");
 const { sessionHookOnLoginSuccess } = require("../services/sessionLogService");
@@ -220,12 +216,10 @@ const login = async (req, res) => {
     );
 
     if (user.mfa_enabled) {
-      const mfaToken = crypto.randomInt(100000, 999999);
-      await addMfaToken(user.user_id, mfaToken);
-      await sendOtpEmail(user.email, mfaToken);
+      await issueMfaChallenge(user);
       return ok(
         res,
-        { message: "An MFA Token has been sent to your email address" },
+        { mfaRequired: true, email: user.email, message: "An MFA Token has been sent to your email address" },
         202
       );
     }
@@ -320,10 +314,6 @@ const loginMfa = async (req, res) => {
   }
 };
 
-async function sendOtpEmail(email, token) {
-  return sendMfaEmail(email, token);
-}
-
 const resendMfa = async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) {
@@ -339,14 +329,11 @@ const resendMfa = async (req, res) => {
       return fail(res, "MFA is not enabled for this account", 404, "AUTH_MFA_DISABLED");
     }
 
-    await invalidateMfaTokens(user.user_id);
-
-    const token = crypto.randomInt(100000, 999999);
-    await addMfaToken(user.user_id, token);
-    await sendMfaEmail(user.email, token);
+    await issueMfaChallenge(user);
 
     return ok(res, { message: "A new MFA token has been sent to your email address" });
   } catch (err) {
+    if (isServiceError(err)) return fail(res, err.message, err.statusCode, err.details?.code);
     logger.error("MFA resend error", err);
     return fail(res, "Unable to resend MFA token", 500, "AUTH_MFA_RESEND_FAILED");
   }

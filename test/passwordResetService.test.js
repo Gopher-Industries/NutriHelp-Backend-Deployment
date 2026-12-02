@@ -130,11 +130,6 @@ function createSupabaseStub(initialUsers = []) {
 }
 
 describe("passwordResetService", () => {
-  beforeEach(() => {
-    process.env.GMAIL_USER = "mailer@test.local";
-    process.env.GMAIL_APP_PASSWORD = "test-app-password";
-  });
-
   it("completes request, verify, and reset flow", async () => {
     const supabase = createSupabaseStub([
       {
@@ -148,13 +143,8 @@ describe("passwordResetService", () => {
 
     const service = proxyquire("../services/passwordResetService", {
       "../dbConnection": supabase,
-      nodemailer: {
-        createTransport: () => ({
-          sendMail: async (payload) => {
-            sentCode = String(payload.text).match(/code is (\d{6})/)[1];
-            return { response: "ok" };
-          },
-        }),
+      "../utils/emailService": {
+        sendPasswordResetEmail: async (_email, code) => { sentCode = code; },
       },
       bcryptjs: {
         hash: async (value) => `hashed:${value}`,
@@ -166,6 +156,11 @@ describe("passwordResetService", () => {
       userAgent: "test-agent",
     });
     const verification = await service.verifyCode("user@example.com", sentCode);
+    await require('node:assert/strict').rejects(
+      service.resetPassword({ email: 'user@example.com', resetToken: verification.resetToken,
+        newPassword: 'Ab1!' + 'é'.repeat(35) }),
+      /72 UTF-8 bytes/
+    );
     const reset = await service.resetPassword({
       email: "user@example.com",
       resetToken: verification.resetToken,
@@ -191,10 +186,8 @@ describe("passwordResetService", () => {
 
     const service = proxyquire("../services/passwordResetService", {
       "../dbConnection": supabase,
-      nodemailer: {
-        createTransport: () => ({
-          sendMail: async () => ({ response: "ok" }),
-        }),
+      "../utils/emailService": {
+        sendPasswordResetEmail: async () => {},
       },
       bcryptjs: {
         hash: async (value) => `hashed:${value}`,
@@ -224,13 +217,8 @@ describe("passwordResetService", () => {
 
     const service = proxyquire("../services/passwordResetService", {
       "../dbConnection": supabase,
-      nodemailer: {
-        createTransport: () => ({
-          sendMail: async (payload) => {
-            sentCode = String(payload.text).match(/code is (\d{6})/)[1];
-            return { response: "ok" };
-          },
-        }),
+      "../utils/emailService": {
+        sendPasswordResetEmail: async (_email, code) => { sentCode = code; },
       },
       bcryptjs: {
         hash: async (value) => `hashed:${value}`,

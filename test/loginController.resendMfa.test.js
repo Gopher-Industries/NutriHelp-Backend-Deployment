@@ -19,31 +19,29 @@ function createRes() {
 
 describe("loginController resendMfa", () => {
   let getUserCredentials;
-  let addMfaToken;
-  let invalidateMfaTokens;
+  let issueMfaChallenge;
   let validationResultStub;
-  let sendMfaEmail;
   let controller;
 
   beforeEach(() => {
     getUserCredentials = sinon.stub();
-    addMfaToken = sinon.stub().resolves();
-    invalidateMfaTokens = sinon.stub().resolves();
+    issueMfaChallenge = sinon.stub().resolves();
     validationResultStub = sinon.stub().returns({
       isEmpty: () => true,
       array: () => [],
     });
-    sendMfaEmail = sinon.stub().resolves();
 
     controller = proxyquire("../controller/loginController", {
       "../model/getUserCredentials.js": getUserCredentials,
-      "../model/addMfaToken.js": {
-        addMfaToken,
-        invalidateMfaTokens,
-        verifyMfaToken: sinon.stub(),
-      },
+      "../services/mfaChallenge": { issueMfaChallenge },
+      "../services/signupService": {},
+      "../services/sessionLogService": {},
+      "../services/securityEventService": {},
+      "../services/securityLogger": {},
+      "../utils/emailService": {},
+      "../utils/logger": {},
+      "../model/addMfaToken.js": {},
       "express-validator": { validationResult: validationResultStub },
-      "../utils/emailService": { sendMfaEmail },
       "../Monitor_&_Logging/loginLogger": sinon.stub().resolves(),
       "../dbConnection": {},
     });
@@ -69,9 +67,7 @@ describe("loginController resendMfa", () => {
 
     expect(res.statusCode).to.equal(200);
     expect(res.body.success).to.equal(true);
-    expect(invalidateMfaTokens.calledWith(77)).to.equal(true);
-    expect(addMfaToken.calledOnce).to.equal(true);
-    expect(sendMfaEmail.calledOnceWith("mfa@example.com", addMfaToken.firstCall.args[1])).to.equal(true);
+    expect(issueMfaChallenge.calledOnceWith(sinon.match({ user_id: 77, email: "mfa@example.com" }))).to.equal(true);
   });
 
   it("rejects resend requests for accounts without MFA enabled", async () => {

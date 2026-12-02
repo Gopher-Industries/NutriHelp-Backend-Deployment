@@ -21,6 +21,8 @@ async function startBackend() {
   );
   await db.exec(migration);
   await db.exec(migration);
+  await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');
+  await db.exec(readFileSync(path.join(__dirname, '../../database/migrations/007_mfa_token_issuance.sql'), 'utf8'));
   const identities = new Map();
   const options = { confirmFirst: false, failNextInsert: false, failNextRead: false };
   const app = express();
@@ -101,16 +103,10 @@ async function startBackend() {
       next(e);
     }
   });
-  app.post('/rest/v1/mfatokens', async (req, res, next) => {
+  app.post('/rest/v1/rpc/issue_mfa_token', async (req, res, next) => {
     try {
-      const p = req.body;
-      await db.query('INSERT INTO mfatokens(user_id,token,expiry,is_used) VALUES($1,$2,$3,$4)', [
-        p.user_id,
-        p.token,
-        p.expiry,
-        p.is_used,
-      ]);
-      res.status(201).end();
+      await db.query('SELECT public.issue_mfa_token($1,$2)', [req.body.p_user_id, req.body.p_token]);
+      res.status(204).end();
     } catch (e) {
       next(e);
     }

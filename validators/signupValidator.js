@@ -1,4 +1,5 @@
 const { body } = require('express-validator');
+const { fitsBcrypt, passwordLengthMessage } = require('./bcryptPassword');
 
 const registerValidation = [
   body('name')
@@ -13,7 +14,7 @@ const registerValidation = [
   body('password')
     .notEmpty().withMessage('Password is required')
     .isLength({ min: 8 }).withMessage('Password must be at least 8 characters')
-    .isLength({ max: 100 }).withMessage('Password must be under 100 characters')
+    .custom(fitsBcrypt).withMessage(passwordLengthMessage)
     .matches(/[a-z]/).withMessage('Password needs a lowercase letter')
     .matches(/[A-Z]/).withMessage('Password needs an uppercase letter')
     .matches(/\d/).withMessage('Password needs a number')

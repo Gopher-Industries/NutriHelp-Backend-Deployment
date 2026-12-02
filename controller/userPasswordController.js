@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const { fitsBcrypt, passwordLengthMessage } = require('../validators/bcryptPassword');
 let updateUser = require("../model/updateUserPassword.js");
 let getUser = require("../model/getUserPassword.js");
 const authService = require("../services/authService");
@@ -6,6 +7,7 @@ const authService = require("../services/authService");
 const TRUSTED_DEVICE_COOKIE = authService.trustedDeviceCookieName || "trusted_device";
 
 const PASSWORD_RULES = [
+    { test: fitsBcrypt, code: 'WEAK_PASSWORD', error: passwordLengthMessage },
     {
         test: (password) => String(password || "").length >= 8,
         code: "WEAK_PASSWORD",

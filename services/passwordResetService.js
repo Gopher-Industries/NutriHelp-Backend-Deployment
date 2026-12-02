@@ -1,4 +1,5 @@
 const bcrypt = require("bcryptjs");
+const { fitsBcrypt, passwordLengthMessage } = require('../validators/bcryptPassword');
 const crypto = require("crypto");
 const supabase = require("../dbConnection");
 const { ServiceError } = require("./serviceError");
@@ -317,6 +318,7 @@ class PasswordResetService {
       throw new ServiceError(400, "Email and new password are required");
     }
 
+    if (!fitsBcrypt(newPassword)) throw new ServiceError(400, passwordLengthMessage);
     let effectiveResetToken = resetToken;
 
     if (!effectiveResetToken && code) {

@@ -1,4 +1,5 @@
 const { body } = require('express-validator');
+const { fitsBcrypt, passwordLengthMessage } = require('./bcryptPassword');
 
 // Login validation
 const loginValidator = [
@@ -13,8 +14,7 @@ const loginValidator = [
     body('password')
         .notEmpty()
         .withMessage('Password is required')
-        .isLength({ max: 100 })
-        .withMessage('Password must be under 100 characters')
+        .custom(fitsBcrypt).withMessage(passwordLengthMessage)
 ];
 
 // MFA login validation
@@ -30,8 +30,7 @@ const mfaloginValidator = [
     body('password')
         .notEmpty()
         .withMessage('Password is required')
-        .isLength({ max: 100 })
-        .withMessage('Password must be under 100 characters'),
+        .custom(fitsBcrypt).withMessage(passwordLengthMessage),
 
     body('mfa_token')
         .notEmpty()
