@@ -6,6 +6,9 @@
   "scripts": {
     "start": "node server.js",
     "dev": "nodemon server.js",
+    "local:auth": "node dev/local-auth/run.cjs api",
+    "local:web": "node dev/local-auth/run.cjs web",
+    "local:auth:stop": "node dev/local-auth/run.cjs stop",
     "test": "jest --runInBand --detectOpenHandles",
     "test:registration": "node --test test/registrationFlow.test.cjs",
     "test:registration-review": "npm run test:registration && jest --runInBand --runTestsByPath test/contractTests/apiContract.test.js && mocha --require ./test/support/dummyEnv.js --timeout 10000 test/loginController.resendMfa.test.js test/passwordResetService.test.js test/userPasswordController.test.js test/passwordController.test.js",

@@ -1,9 +1,19 @@
 const { google } = require('googleapis');
 
+// Only the loopback development stack opts into a locally captured SMTP mailbox.
+const mailpitPort = Number(process.env.LOCAL_AUTH_SMTP_PORT);
+const localMailer = process.env.NODE_ENV === 'development' &&
+  /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.SUPABASE_URL || '') &&
+  Number.isInteger(mailpitPort) && mailpitPort > 0 && mailpitPort <= 65535
+  ? require('nodemailer').createTransport({host: '127.0.0.1', port: mailpitPort, secure: false, ignoreTLS: true})
+  : null;
+
 // Startup env check — logs on server boot so you see missing vars immediately
 const REQUIRED_ENV = ['GMAIL_CLIENT_ID', 'GMAIL_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN', 'GMAIL_USER'];
 const missingEnv = REQUIRED_ENV.filter(k => !process.env[k]);
-if (missingEnv.length > 0) {
+if (localMailer) {
+  console.log('[emailService] Using the local Mailpit inbox');
+} else if (missingEnv.length > 0) {
   console.warn('[emailService] ⚠️  Missing env vars — email will NOT send:', missingEnv.join(', '));
 } else {
   console.log('[emailService] ✅ All Gmail env vars present');
@@ -50,6 +60,9 @@ function buildRawEmail({ from, to, subject, html }) {
 }
 
 async function sendEmail({ to, subject, html }) {
+  if (localMailer) {
+    return localMailer.sendMail({ from: 'NutriHelp <local@nutrihelp.test>', to, subject, html });
+  }
   const missing = REQUIRED_ENV.filter(k => !process.env[k]);
   if (missing.length > 0) {
     console.log(`[emailService] 📨 [DEV] Skipping real send — missing env: ${missing.join(', ')} | to: ${to}`);
@@ -86,7 +99,7 @@ async function sendEmail({ to, subject, html }) {
 }
 
 async function sendMfaEmail(to, token) {
-  if (REQUIRED_ENV.some(key => !process.env[key])) {
+  if (!localMailer && REQUIRED_ENV.some(key => !process.env[key])) {
     throw new Error('MFA email delivery is not configured');
   }
   console.log('[emailService] Sending MFA email...');

@@ -8,6 +8,7 @@ yarn-error.log
 .DS_Store
 
 .env
+dev/local-auth
 .venv
 venv
 __pycache__
