@@ -1,0 +1,27 @@
+services:
+  db:
+    image: public.ecr.aws/docker/library/postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${AUDIT_TEST_PASSWORD:?}
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ./audit-roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+      - ../../database/migrations/002_create_oauth_tables.sql:/docker-entrypoint-initdb.d/02-oauth.sql:ro
+      - ../../database/migrations/005_mcp_audit_events.sql:/docker-entrypoint-initdb.d/05-audit.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 1s
+      timeout: 3s
+      retries: 50
+  rest:
+    image: public.ecr.aws/supabase/postgrest:v12.2.3
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${AUDIT_TEST_PASSWORD:?}@db:5432/postgres
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${AUDIT_TEST_SECRET:?}
+    ports:
+      - "127.0.0.1::3000"

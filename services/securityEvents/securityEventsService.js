@@ -9,6 +9,18 @@ function correlateSecurityEvents(events) {
   return { events, incidents };
 }
 
+async function readMcpEvents(fromIso, toIso) {
+  if (process.env.OAUTH_ROUTES_ENABLED !== 'true' || !process.env.MCP_AUDIT_INGEST_URL) {
+    return { data: [] };
+  }
+  try {
+    return await supabase.from('mcp_audit_events').select('event_id,phase,envelope,received_at')
+      .gte('received_at', fromIso).lte('received_at', toIso);
+  } catch {
+    return { error: true };
+  }
+}
+
 async function getSecurityEvents(fromDate, toDate) {
   const fromIso = fromDate.toISOString();
   const toIso = toDate.toISOString();
@@ -30,9 +42,7 @@ async function getSecurityEvents(fromDate, toDate) {
     supabase.from('audit_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
     supabase.from('error_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
     supabase.from('rbac_violation_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
-    process.env.OAUTH_ROUTES_ENABLED === 'true' && process.env.MCP_AUDIT_INGEST_URL
-      ? supabase.from('mcp_audit_events').select('event_id,phase,envelope,received_at').gte('received_at', fromIso).lte('received_at', toIso)
-      : { data: [] },
+    readMcpEvents(fromIso, toIso),
   ]);
 
   // ===== 1) Login events from public.auth_logs =====
@@ -275,8 +285,8 @@ async function getSecurityEvents(fromDate, toDate) {
       });
     });
   }
-  if (mcpError) throw new Error('MCP audit events unavailable');
-  for (const row of mcpLogs || []) {
+  if (mcpError) console.warn('Security event export missing MCP audit events');
+  for (const row of (mcpError ? [] : mcpLogs || [])) {
     const { tool, outcome, correlation_id, user_id } = row.envelope;
     events.push({
       ...SecurityEvent,
@@ -291,7 +301,9 @@ async function getSecurityEvents(fromDate, toDate) {
   // ===== sort by occurredAt (do this ONCE) =====
   events.sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt)));
 
-  return correlateSecurityEvents(events);
+  const result = correlateSecurityEvents(events);
+  if (mcpError) result.unavailableSources = ['mcp_audit_events'];
+  return result;
 }
 
 module.exports = {
