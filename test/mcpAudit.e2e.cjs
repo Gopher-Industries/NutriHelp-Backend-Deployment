@@ -8,6 +8,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const express = require('express');
 const request = require('supertest');
+const proxyquire = require('proxyquire').noCallThru();
 const jwt = require('jsonwebtoken');
 const { createClient } = require('@supabase/supabase-js');
 const auditRouter = require('../routes/mcpAudit');
@@ -147,5 +148,34 @@ describe('signed HTTP audit requests with PostgreSQL and PostgREST', () => {
       SELECT count(*) FROM public.mcp_audit_events WHERE envelope = '{}';
       ROLLBACK;`);
     assert.equal(counts, '1');
+  });
+  it('reads every MCP phase from PostgREST across its three-row response limit', async () => {
+    const from = new Date();
+    const events = Array.from({ length: 4 }, started).flatMap(start => [
+      start, { ...start, phase: 'completion', exchange: 'not_required', outcome: 'success',
+        upstream_status_class: '2xx', latency_ms: 1 },
+    ]);
+    await post(bodyOf(...events)).expect(200);
+    const ids = new Set(events.map(event => event.event_id));
+    const capped = await db.from('mcp_audit_events').select('event_id').in('event_id', [...ids]);
+    assert.equal(capped.error, null);
+    assert.equal(capped.data.length, 3);
+
+    // Other security-event tables do not belong to the isolated MCP database.
+    const empty = { select: () => empty, gte: () => empty, lte: () => ({ data: [] }) };
+    const service = proxyquire('../services/securityEvents/securityEventsService', {
+      '../../dbConnection': { from: table => table === 'mcp_audit_events' ? db.from(table) : empty },
+    });
+    const previousFlag = process.env.OAUTH_ROUTES_ENABLED;
+    process.env.OAUTH_ROUTES_ENABLED = 'true';
+    try {
+      const result = await service.getSecurityEvents(new Date(from.getTime() - 60_000), new Date(Date.now() + 60_000));
+      assert.equal(result.unavailableSources, undefined);
+      const exported = result.events.filter(event => ids.has(event.source.recordId)).map(event => event.id);
+      assert.deepEqual(exported.sort(), events.map(event => `mcp_${event.event_id}_${event.phase}`).sort());
+    } finally {
+      if (previousFlag === undefined) delete process.env.OAUTH_ROUTES_ENABLED;
+      else process.env.OAUTH_ROUTES_ENABLED = previousFlag;
+    }
   });
 });

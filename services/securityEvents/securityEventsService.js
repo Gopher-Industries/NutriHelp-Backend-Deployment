@@ -3,6 +3,7 @@ const { SecurityEvent } = require('./securityEventModel');
 const { aggregateIncidents } = require('./securityIncidentAggregator');
 
 const supabase = require('../../dbConnection'); // Supabase client
+const MCP_EXPORT_PAGE_SIZE = 500;
 
 function correlateSecurityEvents(events) {
   const incidents = aggregateIncidents(events) || [];
@@ -14,8 +15,22 @@ async function readMcpEvents(fromIso, toIso) {
     return { data: [] };
   }
   try {
-    return await supabase.from('mcp_audit_events').select('event_id,phase,envelope,received_at')
-      .gte('received_at', fromIso).lte('received_at', toIso);
+    const rows = [];
+    let last;
+    while (true) {
+      let query = supabase.from('mcp_audit_events').select('event_id,phase,envelope,received_at')
+        .gte('received_at', fromIso).lte('received_at', toIso)
+        .order('event_id').order('phase').limit(MCP_EXPORT_PAGE_SIZE);
+      if (last) {
+        query = query.or(`event_id.gt.${last.event_id},and(event_id.eq.${last.event_id},phase.gt.${last.phase})`);
+      }
+      const { data, error } = await query;
+      if (error) return { error };
+      // PostgREST can cap a page below our limit. Only an empty page ends the export.
+      if (!data.length) return { data: rows };
+      rows.push(...data);
+      last = data[data.length - 1];
+    }
   } catch {
     return { error: true };
   }

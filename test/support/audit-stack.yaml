@@ -22,6 +22,7 @@ services:
     environment:
       PGRST_DB_URI: postgres://authenticator:${AUDIT_TEST_PASSWORD:?}@db:5432/postgres
       PGRST_DB_ANON_ROLE: anon
+      PGRST_DB_MAX_ROWS: "3"
       PGRST_JWT_SECRET: ${AUDIT_TEST_SECRET:?}
     ports:
       - "127.0.0.1::3000"

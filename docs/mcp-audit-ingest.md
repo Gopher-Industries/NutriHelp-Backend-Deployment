@@ -44,7 +44,8 @@ are preserved. The job checks every minute while the database and scheduler are
 running. Deletion occurs on the next successful run after expiry. Verify a successful
 run in Cron History before enabling staging ingestion. [Supabase Cron setup](https://supabase.com/docs/guides/cron/quickstart)
 
-If MCP reads fail, the admin security export returns the available sources with HTTP
+Both JSON and CSV read all matching MCP phases in pages ordered by `(event_id, phase)`.
+If any MCP page fails, the admin security export returns the other available sources with HTTP
 200. JSON lists `mcp_audit_events` in `summary.unavailableSources`. CSV and JSON
 also carry `X-Unavailable-Event-Sources`. An empty successful read omits the warning.
 Ingestion still requires database confirmation before it acknowledges any event.
