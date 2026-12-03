@@ -40,7 +40,8 @@ const HUGE = 100000;
 /**
  * server.js order: service bucket, data bucket, global limiter (with the real
  * skip), 50mb json, routes. /api/other stands in for every non-MCP route.
- * Only meallog is mounted; /api/security-events/mcp 404s until ticket 34.
+ * This limiter fixture mounts only meallog. The signed audit route is exercised
+ * with PostgreSQL and PostgREST in mcpAudit.e2e.cjs.
  */
 const makeServerOrderApp = ({
   dataLimiter = oauthRateLimiters.createMcpDataLimiter({ limit: HUGE }),
@@ -125,7 +126,7 @@ describe('ticket 45 D1 — MCP data bucket', () => {
           const allowed = await post(app, spelling, ip);
           expect(allowed.status, `request ${i + 1} should not be limited`).to.not.equal(429);
           // Not vacuous: the spelling really reaches the route (the 503 stub
-          // until ticket 31). Ingest has no route yet, so it 404s.
+          // until ticket 31). This fixture leaves ingest unmounted.
           if (dataPath === '/api/meallog/me') {
             expect(allowed.status, 'the meallog route must serve this spelling').to.equal(503);
           }
@@ -455,7 +456,7 @@ describe('ticket 45 D1 — MCP data paths skip the global 50mb parsers', () => {
     expect(res.body.error).to.equal('Invalid meal log request');
   });
 
-  it('does not let the global parser read an ingest body either (no route yet: 404)', async () => {
+  it('skips the global parser for ingest even when the fixture has no audit route', async () => {
     const app = makeParserApp();
 
     const res = await request(app)

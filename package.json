@@ -15,6 +15,8 @@
     "test:nutrition-records": "node --test test/sql/nutrition_records.integration.cjs",
     "test:meallog": "jest --runInBand --setupFiles ./test/support/dummyEnv.js --runTestsByPath test/mealLog.test.js && node --require ./test/support/dummyEnv.js --test test/sql/mealLog.integration.cjs",
     "test:oauth": "mocha --require ./test/support/dummyEnv.js \"test/oauth*.test.js\" --timeout 10000",
+    "test:mcp-audit": "mocha --require ./test/support/dummyEnv.js --timeout 20000 test/mcpAudit*.test.js test/oauthToken.clientAssertion.test.js test/oauthMcpDataBucket.composition.test.js",
+    "test:mcp-audit:e2e": "node --require ./test/support/dummyEnv.js --test test/mcpAudit.e2e.cjs",
     "test:unit": "mocha ./test/unit/**/*.test.js --timeout 5000 --exit",
     "test:contract": "jest ./test/contractTests/ --testTimeout=10000 --forceExit",
     "lint": "eslint . --ext .js --max-warnings=0",

@@ -3,10 +3,37 @@ const { SecurityEvent } = require('./securityEventModel');
 const { aggregateIncidents } = require('./securityIncidentAggregator');
 
 const supabase = require('../../dbConnection'); // Supabase client
+const MCP_EXPORT_PAGE_SIZE = 500;
 
 function correlateSecurityEvents(events) {
   const incidents = aggregateIncidents(events) || [];
   return { events, incidents };
+}
+
+async function readMcpEvents(fromIso, toIso) {
+  if (process.env.OAUTH_ROUTES_ENABLED !== 'true' || !process.env.MCP_AUDIT_INGEST_URL) {
+    return { data: [] };
+  }
+  try {
+    const rows = [];
+    let last;
+    while (true) {
+      let query = supabase.from('mcp_audit_events').select('event_id,phase,envelope,received_at')
+        .gte('received_at', fromIso).lte('received_at', toIso)
+        .order('event_id').order('phase').limit(MCP_EXPORT_PAGE_SIZE);
+      if (last) {
+        query = query.or(`event_id.gt.${last.event_id},and(event_id.eq.${last.event_id},phase.gt.${last.phase})`);
+      }
+      const { data, error } = await query;
+      if (error) return { error };
+      // PostgREST can cap a page below our limit. Only an empty page ends the export.
+      if (!data.length) return { data: rows };
+      rows.push(...data);
+      last = data[data.length - 1];
+    }
+  } catch {
+    return { error: true };
+  }
 }
 
 async function getSecurityEvents(fromDate, toDate) {
@@ -22,6 +49,7 @@ async function getSecurityEvents(fromDate, toDate) {
     { data: auditLogs, error: auditError },
     { data: errorLogs, error: appError },
     { data: rbacLogs, error: rbacError },
+    { data: mcpLogs, error: mcpError },
   ] = await Promise.all([
     supabase.from('auth_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
     supabase.from('brute_force_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
@@ -29,6 +57,7 @@ async function getSecurityEvents(fromDate, toDate) {
     supabase.from('audit_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
     supabase.from('error_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
     supabase.from('rbac_violation_logs').select('*').gte('created_at', fromIso).lte('created_at', toIso),
+    readMcpEvents(fromIso, toIso),
   ]);
 
   // ===== 1) Login events from public.auth_logs =====
@@ -271,10 +300,25 @@ async function getSecurityEvents(fromDate, toDate) {
       });
     });
   }
+  if (mcpError) console.warn('Security event export missing MCP audit events');
+  for (const row of (mcpError ? [] : mcpLogs || [])) {
+    const { tool, outcome, correlation_id, user_id } = row.envelope;
+    events.push({
+      ...SecurityEvent,
+      id: `mcp_${row.event_id}_${row.phase}`,
+      occurredAt: row.received_at,
+      type: 'MCP_TOOL_CALL', severity: outcome === 'failure' ? 'MEDIUM' : 'LOW',
+      actor: { userId: user_id }, correlationId: correlation_id,
+      source: { system: 'supabase', table: 'public.mcp_audit_events', recordId: row.event_id },
+      metadata: { tool, phase: row.phase, outcome: outcome || null },
+    });
+  }
   // ===== sort by occurredAt (do this ONCE) =====
   events.sort((a, b) => String(a.occurredAt).localeCompare(String(b.occurredAt)));
 
-  return correlateSecurityEvents(events);
+  const result = correlateSecurityEvents(events);
+  if (mcpError) result.unavailableSources = ['mcp_audit_events'];
+  return result;
 }
 
 module.exports = {
