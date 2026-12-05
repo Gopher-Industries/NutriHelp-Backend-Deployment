@@ -26,6 +26,20 @@ const appleWithoutSkin = {
   foodNutrients: [],
 };
 
+const peanutsWithSalt = {
+  fdcId: 201,
+  description: 'Peanuts, dry roasted, with added salt',
+  dataType: 'SR Legacy',
+  foodNutrients: [],
+};
+
+const peanutsWithoutSalt = {
+  fdcId: 202,
+  description: 'Peanuts, dry roasted, without salt',
+  dataType: 'SR Legacy',
+  foodNutrients: [],
+};
+
 describe('BE-02 Food Matching Regression Tests', () => {
   it('rejects apples without skin when searching for apples with skin', () => {
     const ranked = rankCandidates('apples with skin', [
@@ -63,6 +77,37 @@ describe('BE-02 Food Matching Regression Tests', () => {
 
     expect(selected).to.not.equal(null);
     expect(selected.food.fdcId).to.equal(101);
+    expect(selected.confidence).to.equal('high');
+  });
+
+  // Additional regression tests for PR #23 review
+
+  it('rejects peanuts with added salt when searching for peanuts without salt', () => {
+    const ranked = rankCandidates('peanuts without salt', [
+      peanutsWithSalt,
+      peanutsWithoutSalt,
+    ]);
+
+    expect(ranked).to.have.lengthOf(1);
+    expect(ranked[0].food.fdcId).to.equal(202);
+  });
+
+  it('does not select salted peanuts when they are the only result', () => {
+    const selected = pickCandidate('peanuts without salt', [
+      peanutsWithSalt,
+    ]);
+
+    expect(selected).to.equal(null);
+  });
+
+  it('selects peanuts without salt when both alternatives are available', () => {
+    const selected = pickCandidate('peanuts without salt', [
+      peanutsWithSalt,
+      peanutsWithoutSalt,
+    ]);
+
+    expect(selected).to.not.equal(null);
+    expect(selected.food.fdcId).to.equal(202);
     expect(selected.confidence).to.equal('high');
   });
 });

@@ -330,6 +330,40 @@ async function lookupIngredient(name, { generate = null } = {}) {
     picked = await findByRewording(typed, generate);
   }
 
+  // PR #23 reviewer fix:
+  // Validate the selected USDA fdcId before returning or
+  // caching the food. Invalid records must not be cached
+  // so that a future request can retry.
+  if (picked) {
+    const rawFdcId = picked.food?.fdcId;
+
+    const validIdType =
+      typeof rawFdcId === 'number' ||
+      (
+        typeof rawFdcId === 'string' &&
+        /^[0-9]+$/.test(rawFdcId)
+      );
+
+    const selectedFdcId = Number(rawFdcId);
+
+    if (
+      !validIdType ||
+      !Number.isSafeInteger(selectedFdcId) ||
+      selectedFdcId <= 0
+    ) {
+      logger.warn('[nutritionSources] Invalid USDA fdcId', {
+        name: key,
+        fdcId: rawFdcId,
+      });
+
+      // Do not cache this upstream data problem.
+      return {
+        status: 'unavailable',
+        reason: 'invalid_fdc_id',
+      };
+    }
+  }
+
   // Reviewer Issue 2:
   // Preserve plausible alternatives instead of returning
   // an empty response for ambiguous food searches.
@@ -353,7 +387,7 @@ async function lookupIngredient(name, { generate = null } = {}) {
   const result = {
     status: 'found',
     confidence: picked.confidence,
-    fdcId: picked.food.fdcId,
+    fdcId: Number(picked.food.fdcId),
     description: picked.food.description,
     dataType: picked.food.dataType,
     nutrients: mapNutrients(picked.food.foodNutrients),

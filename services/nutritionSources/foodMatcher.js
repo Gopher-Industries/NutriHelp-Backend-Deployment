@@ -124,8 +124,10 @@ function tokens(text) {
  * Extract explicit with/without qualifiers.
  *
  * Examples:
- * "apples with skin"    -> Map { skin: with }
- * "apples without skin" -> Map { skin: without }
+ * "apples with skin"         -> Map { skin: with }
+ * "apples without skin"      -> Map { skin: without }
+ * "peanuts with added salt"  -> Map { salt: with }
+ * "peanuts without salt"     -> Map { salt: without }
  *
  * These qualifiers are checked separately because the
  * regular ranking tokenizer removes stopwords.
@@ -133,7 +135,8 @@ function tokens(text) {
 function extractQualifiers(text) {
   const qualifiers = new Map();
 
-  const pattern = /\b(without|with)\s+(?:the\s+)?([a-z]+)\b/g;
+  // Handle optional words such as "the" and "added".
+  const pattern = /\b(without|with)\s+(?:(?:the|added)\s+)*([a-z]+)\b/g;
   const normalized = String(text || '').toLowerCase();
 
   for (const match of normalized.matchAll(pattern)) {

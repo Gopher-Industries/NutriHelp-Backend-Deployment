@@ -274,7 +274,7 @@ paths:
                     description: True for a successful lookup request
                   data:
                     type: array
-                    maxItems: 1
+                    maxItems: 8
                     items:
                       type: object
                       required:
