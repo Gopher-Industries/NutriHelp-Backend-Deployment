@@ -10,7 +10,8 @@ async function exportSecurityEvents(req, res) {
       ? new Date(from)
       : new Date(toDate.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-    const { events, incidents } = await getSecurityEvents(fromDate, toDate);
+    const { events, incidents, unavailableSources } = await getSecurityEvents(fromDate, toDate);
+    if (unavailableSources) res.setHeader('X-Unavailable-Event-Sources', unavailableSources.join(','));
 
     if (format === 'csv') {
       const csv = securityEventsToCsv(events);
@@ -31,6 +32,7 @@ async function exportSecurityEvents(req, res) {
       summary: {
         totalEvents: events.length,
         totalIncidents: incidents.length,
+        ...(unavailableSources && { unavailableSources }),
       },
       events,
       incidents,
