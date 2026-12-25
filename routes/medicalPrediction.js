@@ -1,5 +1,7 @@
 const express = require('express');
+const { registeredAccess } = require('../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess);
 const medicalPredictionController = require('../controller/medicalPredictionController');
 const healthPlanController = require('../controller/healthPlanController');
 

@@ -21,7 +21,9 @@ const { validateImageUpload, MAX_SIZE_BYTES, ALLOWED_MIME_TYPES } =
 const { validationError, fail } = require('../utils/apiResponse');
 const { msg } = require('../utils/messages');
 
+const { registeredAccess } = require('../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess);
 
 const uploadsDir = path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(uploadsDir)) {

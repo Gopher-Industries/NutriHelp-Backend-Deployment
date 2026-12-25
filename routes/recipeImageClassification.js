@@ -1,7 +1,9 @@
 const express = require('express');
 const predictionController = require('../controller/recipeImageClassificationController.js');
 const { validateRecipeImageUpload } = require('../validators/recipeImageValidator.js');
+const { registeredAccess } = require('../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess);
 const multer = require('multer');
 const fs = require('fs');
 const path = require('path');

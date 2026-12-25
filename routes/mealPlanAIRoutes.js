@@ -1,5 +1,7 @@
 const express = require('express');
+const { registeredAccess } = require('../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess);
 const { generateAIMealPlan } = require('../controller/mealPlanAIController');
 const { submitFeedback } = require('../controller/mealPlanAIFeedbackController');
 
@@ -7,6 +9,8 @@ const { submitFeedback } = require('../controller/mealPlanAIFeedbackController')
  * @swagger
  * /api/meal-plan/ai-generate:
  *   post:
+ *     security:
+ *       - BearerAuth: []
  *     tags:
  *       - MealPlanAI
  *     summary: Generate a personalised 7-day elderly-focused AI meal plan
@@ -70,6 +74,10 @@ const { submitFeedback } = require('../controller/mealPlanAIFeedbackController')
  *                 example: Patient is on warfarin, limit high Vitamin K foods
  *                 description: Free-text notes for the dietitian context (max 300 characters)
  *     responses:
+ *       401:
+ *         description: Valid access token required
+ *       403:
+ *         description: Registered user required
  *       200:
  *         description: Successfully generated 7-day meal plan
  *         content:
@@ -124,6 +132,8 @@ router.post('/ai-generate', generateAIMealPlan);
  * @swagger
  * /api/meal-plan/feedback/{planId}:
  *   post:
+ *     security:
+ *       - BearerAuth: []
  *     tags:
  *       - MealPlanAI
  *     summary: Submit rating and feedback for a generated meal plan
@@ -171,6 +181,10 @@ router.post('/ai-generate', generateAIMealPlan);
  *                 example: Portions were a bit large for me
  *                 description: Optional free-text feedback (max 500 characters)
  *     responses:
+ *       401:
+ *         description: Valid access token required
+ *       403:
+ *         description: Registered user required
  *       201:
  *         description: Feedback saved successfully
  *         content:

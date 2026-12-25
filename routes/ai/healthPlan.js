@@ -1,7 +1,9 @@
 const express = require("express");
 const { generatePlan } = require("../../services/aiHealthPlanService");
 
+const { registeredAccess } = require('../../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess);
 
 router.post("/generate", async (req, res) => {
   try {

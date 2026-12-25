@@ -44,7 +44,7 @@ async function generateFromMealPlan(req, res) {
     if (!req.body || !req.body.user_id) {
       return res.status(400).json({ success: false, error: 'user_id required' });
     }
-    const userId = normalizeId(req.body.user_id);
+    const userId = normalizeId(req.user.userId);
     const mealPlanIds = Array.isArray(req.body.meal_plan_ids) ? req.body.meal_plan_ids : [];
     const result = await shoppingListService.generateFromMealPlan({ userId, mealPlanIds });
     return sendWrapped(res, result.statusCode || 200, result.body || result);
@@ -58,7 +58,7 @@ async function createShoppingList(req, res) {
     if (!req.body || !req.body.user_id) {
       return res.status(400).json({ success: false, error: 'user_id required' });
     }
-    const userId = normalizeId(req.body.user_id);
+    const userId = normalizeId(req.user.userId);
     const result = await shoppingListService.createShoppingList({
       userId,
       name: req.body.name,
@@ -77,7 +77,7 @@ async function getShoppingList(req, res) {
     if (!rawUserId) {
       return res.status(400).json({ success: false, error: 'user_id required' });
     }
-    const userId = normalizeId(rawUserId);
+    const userId = normalizeId(req.user.userId);
     const result = await shoppingListService.getShoppingList(userId);
     return sendWrapped(res, result.statusCode || 200, result.body || result);
   } catch (error) {

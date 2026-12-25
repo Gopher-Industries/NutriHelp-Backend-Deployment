@@ -26,10 +26,10 @@ const generateAIMealPlan = async (req, res) => {
 
     const { parsed, aiModelUsed } = await generateMealPlan(filters);
 
-    // Save to Supabase — user_id from JWT if authenticated, otherwise null
+    // The authenticated owner is set by authenticateToken.
     let planId = null;
     try {
-      const userId = req.user?.id || req.user?.user_id || null;
+      const userId = req.user.userId;
       planId = await saveMealPlan({
         userId,
         filters,

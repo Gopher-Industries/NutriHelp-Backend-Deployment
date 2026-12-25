@@ -7,7 +7,7 @@ const normalizeId = (id) => {
 
 exports.getUserRecipes = async (req, res) => {
     try {
-        let userId = req.params.user_id || req.query.user_id;
+        let userId = req.user.userId;
         if (!userId) return res.status(400).json({ success: false, error: 'user_id is required' });
         
         userId = normalizeId(userId);
