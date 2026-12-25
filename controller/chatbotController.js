@@ -28,7 +28,7 @@ function handleUnexpectedError(res, label, error, context = {}) {
 async function getChatResponse(req, res) {
   try {
     const result = await chatbotService.getChatResponse({
-      userId: req.body.user_id,
+      userId: req.user.userId,
       userInput: req.body.user_input
     });
     return res.status(result.statusCode).json(result.body);
@@ -38,7 +38,7 @@ async function getChatResponse(req, res) {
     }
 
     return handleUnexpectedError(res, 'Error in chatbot response', error, {
-      userId: req.body.user_id
+      userId: req.user.userId
     });
   }
 }
@@ -73,7 +73,7 @@ async function addPDF(req, res) {
 
 async function getChatHistory(req, res) {
   try {
-    const result = await chatbotService.getChatHistory(req.body.user_id);
+    const result = await chatbotService.getChatHistory(req.user.userId);
     return res.status(result.statusCode).json(result.body);
   } catch (error) {
     if (isServiceError(error)) {
@@ -81,14 +81,14 @@ async function getChatHistory(req, res) {
     }
 
     return handleUnexpectedError(res, 'Error retrieving chat history', error, {
-      userId: req.body.user_id
+      userId: req.user.userId
     });
   }
 }
 
 async function clearChatHistory(req, res) {
   try {
-    const result = await chatbotService.clearChatHistory(req.body.user_id);
+    const result = await chatbotService.clearChatHistory(req.user.userId);
     return res.status(result.statusCode).json(result.body);
   } catch (error) {
     if (isServiceError(error)) {
@@ -96,7 +96,7 @@ async function clearChatHistory(req, res) {
     }
 
     return handleUnexpectedError(res, 'Error clearing chat history', error, {
-      userId: req.body.user_id
+      userId: req.user.userId
     });
   }
 }

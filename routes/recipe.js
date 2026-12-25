@@ -4,7 +4,9 @@ const controller = require('../controller/recipeController');
 const validate = require('../middleware/validate');
 const { recipeQuery } = require('../validators/schemas');
 
-router.get('/user/:user_id', (req, res, next) => {
+const { registeredAccess, requireOwnUser } = require('../middleware/registeredAccess');
+
+router.get('/user/:user_id', registeredAccess, requireOwnUser, (req, res, next) => {
     // Move params to query temporarily for validation convenience or validate params
     req.query.user_id = req.params.user_id;
     next();

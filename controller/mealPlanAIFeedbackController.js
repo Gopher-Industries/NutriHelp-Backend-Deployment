@@ -15,7 +15,7 @@ const submitFeedback = async (req, res) => {
 
     // Verify the plan exists before saving feedback
     try {
-      await getPlanById(planId);
+      await getPlanById(planId, req.user.userId);
     } catch {
       return res.status(404).json({ error: 'Meal plan not found' });
     }

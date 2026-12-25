@@ -34,11 +34,12 @@ async function saveFeedback({ mealPlanId, rating, likedMeals, dislikedMeals, fol
   return data.id;
 }
 
-async function getPlanById(planId) {
+async function getPlanById(planId, userId) {
   const { data, error } = await supabase
     .from('ai_meal_plans')
-    .select('*')
+    .select('id')
     .eq('id', planId)
+    .eq('user_id', userId)
     .single();
 
   if (error) throw error;

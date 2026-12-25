@@ -2,7 +2,7 @@
 
 21 December 2026 · Local prototype only · No endpoints mounted
 
-FE-53 can ship its restricted preview independently once the privacy issues in [the access review](README.md) are resolved. Consider server storage only when a stakeholder needs server-backed recovery or an approved integration. This proposal does not change registered accounts, issue OAuth grants or accept browser-generated guest IDs.
+The [live demo checks](README.md) are independent of this optional server-side store. Do not enable the store for FE-53. Consider server storage only when a stakeholder needs server-backed recovery or an approved integration. This proposal does not change registered accounts, issue OAuth grants or accept browser-generated guest IDs.
 
 ## Proposed contract
 

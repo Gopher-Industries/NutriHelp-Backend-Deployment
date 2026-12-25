@@ -4,7 +4,9 @@ const { ChromaClient } = require("chromadb");
 const { v4: uuidv4 } = require("uuid");
 const multer = require("multer");
 
+const { registeredAccess } = require('../../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess);
 const upload = multer({ storage: multer.memoryStorage() });
 
 // --- Settings (match Python ActiveAISettings defaults exactly) ---

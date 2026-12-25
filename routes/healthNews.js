@@ -12,7 +12,9 @@ router.get('/:id', healthNewsController.getNewsById);
 // Standard list/search route
 router.get('/', healthNewsController.getAllNews);
 
-// Create / Update / Delete endpoints (used by tests)
+// Only the read routes above are public.
+const { adminAccess } = require('../middleware/registeredAccess');
+router.use(adminAccess);
 router.post('/', healthNewsController.createItem);
 router.put('/', healthNewsController.updateNews);
 router.delete('/', healthNewsController.deleteNews);

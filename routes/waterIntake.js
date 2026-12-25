@@ -1,11 +1,13 @@
 const express = require('express');
+const { registeredAccess, requireOwnUser } = require('../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess, requireOwnUser);
 const supabase = require('../dbConnection');
 const normalizeId = require('../utils/normalizeId');
 
 router.get('/', async (req, res) => {
   try {
-    const userId = normalizeId(req.query.user_id);
+    const userId = normalizeId(req.user.userId);
     const date = req.query.date || new Date().toISOString().split('T')[0];
 
     const { data, error } = await supabase
@@ -23,7 +25,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const userId = normalizeId(req.body.user_id);
+    const userId = normalizeId(req.user.userId);
     const { amount_ml, date } = req.body;
 
     const { data, error } = await supabase

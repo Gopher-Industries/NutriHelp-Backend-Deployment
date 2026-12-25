@@ -2,9 +2,9 @@ const getMealPlanByUserIdAndDate = require('../model/getMealPlanByUserIdAndDate.
 
 const getAllAccount = async (req, res) => {
     try {
-        const { user_id, created_at } = req.query;
+        const { created_at } = req.query;
 
-        const mealPlans = await getMealPlanByUserIdAndDate(user_id, created_at);
+        const mealPlans = await getMealPlanByUserIdAndDate(req.user.userId, created_at);
 
         if (!mealPlans || mealPlans.length === 0) {
             return res.status(404).json({ message: 'No meal plans found' });

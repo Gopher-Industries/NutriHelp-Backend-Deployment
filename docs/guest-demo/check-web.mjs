@@ -15,8 +15,23 @@ class StorageDouble {
 }
 globalThis.window = globalThis;
 globalThis.dispatchEvent = () => true;
-process.env.REACT_APP_GUEST_MODE = 'true';
+delete process.env.REACT_APP_GUEST_MODE;
 const g = await load('guestMode');
+for (const value of [undefined, 'false', '1', 'TRUE', 'true']) {
+  if (value === undefined) delete process.env.REACT_APP_GUEST_MODE;
+  else process.env.REACT_APP_GUEST_MODE = value;
+  const enabled = g.isGuestModeEnabled();
+  const ok = enabled === (value === 'true');
+  console.log('flag', value ?? 'unset', ok ? 'PASS' : 'FAIL: expected explicit true only');
+  if (!ok) process.exitCode = 1;
+}
+for (const path of ['/chat', '/account', '/admin', '/connect-assistant', '/new-unreviewed-page']) {
+  if (g.isRouteAllowedForGuest(path)) {
+    console.error(path, 'FAIL: must be locked');
+    process.exitCode = 1;
+  }
+}
+// Inline AI tabs and global overlays need separate browser tests.
 const meals = await load('mealSelectionStorage');
 const scans = await load('scanLogStorage');
 for (const scenario of ['exit', 'expiry']) {

@@ -1,5 +1,7 @@
 const express = require('express');
+const { registeredAccess, requireOwnUser } = require('../middleware/registeredAccess');
 const router = express.Router();
+router.use(registeredAccess, requireOwnUser);
 
 const { coreApp } = require('../controller');
 const { createAppointment: appointmentValidator } = require('../validators/appointmentValidators.js');
